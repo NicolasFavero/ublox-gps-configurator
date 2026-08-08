@@ -16,15 +16,36 @@
 // Requer "Command" já declarado -- inclua ApplyGpsConfig.h antes
 // deste arquivo (ver example/main.cpp).
 
-// Measurement Rate -> 200ms (5Hz)
-inline constexpr uint8_t CMD_00_MEASUREMENT_RATE[] = {0xB5,0x62,0x06,0x08,0x06,0x00,0xC8,0x00,0x01,0x00,0x01,0x00,0xDE,0x6A};
+//EXEMPLO DE CONFIGURAÇÃO EXPORTADA DO INDEX.HTML: 
 
-// CFG-NAV5 dynamicModel=Airborne 1g (6), fixMode=3D only (2)
-inline constexpr uint8_t CMD_01_CFG_NAV5_DYNAMICMODEL_AIRBORNE_1G_FIXMODE_3D_ONLY[] = {0xB5,0x62,0x06,0x24,0x24,0x00,0x05,0x00,0x06,0x02,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x5B,0x86};
+//------------------------------------------------------------------------------------
+
+// ---- COLE O BLOCO ABAIXO EM gpsSettings.h ----
+// Gerado pela interface web (Web Serial) a partir do estado atual
+// do GPS (nao so do que foi mexido nesta sessao) -- forca TODA a
+// configuracao relevante, entao funciona mesmo se o GPS perder a
+// config salva (bateria/BBR descarregada) e voltar de fabrica:
+// reenviar esses comandos no setup() recoloca tudo certo.
+// 4 comando(s).
+
+// Baudrate -> 115200
+inline constexpr uint8_t CMD_00_BAUDRATE____115200[] = {181,98,6,0,20,0,1,0,0,0,192,8,0,0,0,194,1,0,7,0,7,0,0,0,0,0,180,150};
+
+// CFG-RATE measurementRate=140ms
+inline constexpr uint8_t CMD_01_CFG_RATE_MEASUREMENTRATE_140MS[] = {181,98,6,8,6,0,140,0,1,0,1,0,162,2};
+
+// CFG-NAV5 dynamicModel=Airborne2g, fixMode=3Donly
+inline constexpr uint8_t CMD_02_CFG_NAV5_DYNAMICMODEL_AIRBORNE2G__FIXMODE_3DONLY[] = {181,98,6,36,36,0,5,0,7,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,92,168};
+
+// CFG-GNSS (ligadas: GPS+SBAS)
+inline constexpr uint8_t CMD_03_CFG_GNSS__LIGADAS__GPS_SBAS_[] = {181,98,6,62,36,0,0,22,22,4,0,4,255,0,1,0,0,0,1,1,3,0,1,0,0,0,5,0,3,0,0,0,0,0,6,8,255,0,0,0,0,0,183,7};
 
 inline constexpr Command Commands[] = {
-    { "Measurement Rate -> 200ms", CMD_00_MEASUREMENT_RATE, sizeof(CMD_00_MEASUREMENT_RATE), false, 0u },
-    { "CFG-NAV5 dynamicModel=Airborne 1g, fixMode=3D only", CMD_01_CFG_NAV5_DYNAMICMODEL_AIRBORNE_1G_FIXMODE_3D_ONLY, sizeof(CMD_01_CFG_NAV5_DYNAMICMODEL_AIRBORNE_1G_FIXMODE_3D_ONLY), false, 0u },
+    { "Baudrate -> 115200", CMD_00_BAUDRATE____115200, sizeof(CMD_00_BAUDRATE____115200), true, 115200u },
+    { "CFG-RATE measurementRate=140ms", CMD_01_CFG_RATE_MEASUREMENTRATE_140MS, sizeof(CMD_01_CFG_RATE_MEASUREMENTRATE_140MS), false, 0u },
+    { "CFG-NAV5 dynamicModel=Airborne2g, fixMode=3Donly", CMD_02_CFG_NAV5_DYNAMICMODEL_AIRBORNE2G__FIXMODE_3DONLY, sizeof(CMD_02_CFG_NAV5_DYNAMICMODEL_AIRBORNE2G__FIXMODE_3DONLY), false, 0u },
+    { "CFG-GNSS (ligadas: GPS+SBAS)", CMD_03_CFG_GNSS__LIGADAS__GPS_SBAS_, sizeof(CMD_03_CFG_GNSS__LIGADAS__GPS_SBAS_), false, 0u },
 };
 
-constexpr size_t COMMAND_COUNT = sizeof(Commands) / sizeof(Commands[0]);
+constexpr size_t COMMAND_COUNT = sizeof(Commands)/sizeof(Commands[0]);
+// ---- FIM DO BLOCO ----

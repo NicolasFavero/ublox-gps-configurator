@@ -14,8 +14,8 @@
 // precisa ser o que o GPS JÁ está falando quando o ESP32 liga -- se
 // você não sabe qual é, veja o Diagnóstico na interface web (mostra
 // o baud detectado).
-constexpr int GPS_RX = 16;
-constexpr int GPS_TX = 17;
+constexpr int GPS_RX = 43;
+constexpr int GPS_TX = 13;
 constexpr uint32_t GPS_INITIAL_BAUD = 9600;
 
 HardwareSerial gpsSerial(1);
