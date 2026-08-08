@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>U-BLOX GPS Config</title>
+<style>
+  :root{
+    --bg:        #0b0f0d;
+    --panel:     #121712;
+    --panel-2:   #161d17;
+    --border:    #23301f;
+    --text:      #d9e6d4;
+    --text-dim:  #7c8f76;
+    --accent:    #6ee06e;
+    --accent-dim:#2f5a2f;
+    --amber:     #e0b06e;
+    --red:       #e06e6e;
+    --mono: "SFMono-Regular","Consolas","Liberation Mono",Menlo,monospace;
+    --sans: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:var(--sans); font-size:14px; line-height:1.5;
+    padding:24px; min-height:100vh;
+  }
+  .wrap{max-width:1100px; margin:0 auto;}
+
+  header{
+    display:flex; align-items:center; justify-content:space-between;
+    padding-bottom:16px; margin-bottom:20px;
+    border-bottom:1px solid var(--border);
+  }
+  header .title{display:flex; align-items:baseline; gap:10px;}
+  header h1{
+    font-family:var(--mono); font-size:18px; font-weight:700;
+    letter-spacing:0.5px; margin:0; color:var(--accent);
+  }
+  header .sub{color:var(--text-dim); font-size:12px; font-family:var(--mono);}
+
+  .status-pill{
+    font-family:var(--mono); font-size:12px; padding:5px 10px;
+    border-radius:3px; border:1px solid var(--border); color:var(--text-dim);
+    display:flex; align-items:center; gap:6px;
+  }
+  .status-pill .dot{width:7px; height:7px; border-radius:50%; background:var(--text-dim);}
+  .status-pill.ok{border-color:var(--accent-dim); color:var(--accent);}
+  .status-pill.ok .dot{background:var(--accent); box-shadow:0 0 6px var(--accent);}
+  .status-pill.bad{border-color:#5a2f2f; color:var(--red);}
+  .status-pill.bad .dot{background:var(--red);}
+
+  .topbar{display:flex; align-items:center; gap:12px;}
+
+  button{
+    font-family:var(--sans); font-size:13px; font-weight:600;
+    padding:8px 14px; border-radius:4px; border:1px solid var(--border);
+    background:var(--panel-2); color:var(--text); cursor:pointer;
+    transition:border-color .15s, color .15s;
+  }
+  button:hover:not(:disabled){border-color:var(--accent-dim); color:var(--accent);}
+  button:disabled{opacity:.35; cursor:not-allowed;}
+  button.primary{background:var(--accent); color:#0b0f0d; border-color:var(--accent);}
+  button.primary:hover:not(:disabled){opacity:.88; color:#0b0f0d;}
+  button.danger:hover:not(:disabled){border-color:#5a2f2f; color:var(--red);}
+  button.small{padding:5px 9px; font-size:12px;}
+
+  .grid{display:grid; grid-template-columns:1.1fr 1fr; gap:18px;}
+  @media (max-width:860px){ .grid{grid-template-columns:1fr;} }
+
+  .panel{
+    background:var(--panel); border:1px solid var(--border); border-radius:6px;
+    padding:16px 18px; margin-bottom:18px;
+  }
+  .panel h2{
+    font-family:var(--mono); font-size:11px; text-transform:uppercase;
+    letter-spacing:1px; color:var(--text-dim); margin:0 0 14px 0;
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  details.panel summary{
+    font-family:var(--mono); font-size:11px; text-transform:uppercase;
+    letter-spacing:1px; color:var(--text-dim); cursor:pointer; user-select:none;
+  }
+  details.panel[open] summary{ margin-bottom:4px; }
+
+  .readout{
+    display:grid; grid-template-columns:1fr 1fr; gap:10px 18px;
+    font-family:var(--mono); font-size:13px;
+  }
+  .readout .k{color:var(--text-dim);}
+  .readout .v{color:var(--text); text-align:right;}
+  .readout .v.on{color:var(--accent);}
+  .readout .v.off{color:var(--text-dim);}
+  .readout .row{display:flex; justify-content:space-between; border-bottom:1px dashed var(--border); padding-bottom:6px;}
+  .readout .row.flash-ok{animation:flashOk 1.1s ease;}
+  .readout .row.flash-err{animation:flashErr 1.1s ease;}
+  @keyframes flashOk{
+    0%{background:rgba(110,224,110,.28);}
+    100%{background:transparent;}
+  }
+  @keyframes flashErr{
+    0%{background:rgba(224,110,110,.28);}
+    100%{background:transparent;}
+  }
+
+  .gnss-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:6px;}
+  @media (max-width:480px){ .gnss-grid{grid-template-columns:repeat(2,1fr);} }
+  .gnss-item{
+    font-family:var(--mono); font-size:12px; padding:8px; text-align:center;
+    border:1px solid var(--border); border-radius:4px; cursor:pointer;
+    user-select:none; color:var(--text-dim); background:var(--panel-2);
+  }
+  .gnss-item.on{color:var(--accent); border-color:var(--accent-dim);}
+  .gnss-item.disabled{opacity:.3; cursor:not-allowed;}
+
+  .field{margin-bottom:12px;}
+  .field label{
+    display:block; font-size:11px; color:var(--text-dim); margin-bottom:5px;
+    font-family:var(--mono); text-transform:uppercase; letter-spacing:.5px;
+  }
+  .field-row{display:flex; gap:8px;}
+  select, input[type=number]{
+    width:100%; background:var(--panel-2); border:1px solid var(--border);
+    color:var(--text); padding:7px 8px; border-radius:4px; font-family:var(--mono);
+    font-size:13px;
+  }
+  select:disabled, input:disabled{opacity:.4;}
+
+  #log{
+    font-family:var(--mono); font-size:12px; background:#080a08;
+    border:1px solid var(--border); border-radius:4px; padding:10px 12px;
+    height:220px; overflow-y:auto; white-space:pre-wrap; word-break:break-word;
+  }
+  #log .l-info{color:var(--text-dim);}
+  #log .l-ok{color:var(--accent);}
+  #log .l-warn{color:var(--amber);}
+  #log .l-err{color:var(--red);}
+
+  .applied-list{font-family:var(--mono); font-size:12px;}
+  .applied-item{
+    display:flex; justify-content:space-between; align-items:center;
+    padding:7px 0; border-bottom:1px dashed var(--border); gap:10px;
+  }
+  .applied-item .desc{color:var(--text);}
+  .applied-item .cat{color:var(--text-dim); font-size:10px; text-transform:uppercase;}
+  .empty{color:var(--text-dim); font-style:italic; font-size:12px;}
+
+  pre#exportOut{
+    font-family:var(--mono); font-size:11.5px; background:#080a08;
+    border:1px solid var(--border); border-radius:4px; padding:12px;
+    max-height:340px; overflow:auto; white-space:pre-wrap; word-break:break-word;
+  }
+  .warn-box{
+    border:1px solid #5a4a2f; background:#1a1710; color:var(--amber);
+    border-radius:4px; padding:10px 12px; font-size:12px; margin-bottom:16px;
+  }
+  .info-box{
+    border:1px solid #2f4a5a; background:#0f1a1e; color:#8fc6e0;
+    border-radius:4px; padding:10px 12px; font-size:12px; margin-bottom:16px; line-height:1.5;
+  }
+  .info-box b{color:#c7e6f5;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="title">
+      <h1>U-BLOX GPS CONFIG</h1>
+      <span class="sub">Web Serial // sem firmware intermediário</span>
+    </div>
+    <div class="topbar">
+      <div class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">desconectado</span></div>
+      <button class="primary" id="btnConnect">Conectar</button>
+      <button id="btnDisconnect" disabled>Desconectar</button>
+    </div>
+  </header>
+
+  <div class="warn-box" id="compatWarn" style="display:none;">
+    Este navegador não suporta a Web Serial API. Use Chrome ou Edge no desktop.
+  </div>
+
+  <div class="info-box">
+    <b>Módulos suportados:</b> NEO-6, NEO-7, u-blox M8 e u-blox M9 — todos usam os mesmos
+    comandos UBX legados que essa ferramenta usa. O modelo é detectado automaticamente ao rodar o Diagnóstico.
+    <b>u-blox M10:</b> suporte parcial — esse chip já trata os comandos usados aqui como legados/depreciados,
+    então alguma configuração pode não aplicar.
+  </div>
+
+  <div class="grid">
+    <!-- COLUNA ESQUERDA -->
+    <div>
+      <div class="panel">
+        <h2>Estado atual <button class="small" id="btnDiag" disabled>Diagnóstico completo</button></h2>
+        <div class="readout" id="stateReadout">
+          <div class="row"><span class="k">Modelo</span><span class="v" id="stModel">—</span></div>
+          <div class="row"><span class="k">Geração</span><span class="v" id="stGeneration">—</span></div>
+          <div class="row"><span class="k">Firmware</span><span class="v" id="stFirmware">—</span></div>
+          <div class="row"><span class="k">Baudrate</span><span class="v" id="stBaud">—</span></div>
+          <div class="row"><span class="k">Measurement Rate</span><span class="v" id="stRate">—</span></div>
+          <div class="row"><span class="k">Dynamic Model</span><span class="v" id="stModel2">—</span></div>
+          <div class="row"><span class="k">Fix Mode</span><span class="v" id="stFixMode">—</span></div>
+        </div>
+        <div id="genWarning" style="display:none; font-size:12px; color:#e0b355; margin-top:8px;"></div>
+
+        <div class="gnss-grid" id="gnssState">
+          <div class="gnss-item disabled" data-id="0">GPS</div>
+          <div class="gnss-item disabled" data-id="1">SBAS</div>
+          <div class="gnss-item disabled" data-id="2">Galileo</div>
+          <div class="gnss-item disabled" data-id="3">BeiDou</div>
+          <div class="gnss-item disabled" data-id="4">IMES</div>
+          <div class="gnss-item disabled" data-id="5">QZSS</div>
+          <div class="gnss-item disabled" data-id="6">GLONASS</div>
+        </div>
+        <div style="font-size:11px; color:var(--text-dim); margin-top:6px;">clique numa constelação acima pra ligar/desligar (precisa ter rodado o Diagnóstico antes)</div>
+      </div>
+
+      <div class="panel">
+        <h2>Monitor de fix (NAV-PVT)
+          <button class="small" id="btnFixToggle" disabled>Iniciar</button>
+        </h2>
+        <div class="readout">
+          <div class="row"><span class="k">Fix</span><span class="v" id="fxFix">—</span></div>
+          <div class="row"><span class="k">Satélites</span><span class="v" id="fxSats">—</span></div>
+          <div class="row"><span class="k">Latitude</span><span class="v" id="fxLat">—</span></div>
+          <div class="row"><span class="k">Longitude</span><span class="v" id="fxLon">—</span></div>
+          <div class="row"><span class="k">Altitude (MSL)</span><span class="v" id="fxAlt">—</span></div>
+          <div class="row"><span class="k">Precisão horiz.</span><span class="v" id="fxAcc">—</span></div>
+          <div class="row"><span class="k">PDOP</span><span class="v" id="fxPdop">—</span></div>
+        </div>
+      </div>
+
+      <details class="panel">
+        <summary>Avançado (pouco usado no dia a dia)</summary>
+        <div style="margin-top:12px;">
+          <div class="field-row" style="margin-bottom:10px;">
+            <button class="small" id="btnMonRf" disabled>Checar interferência / antena (MON-RF)</button>
+          </div>
+          <div style="font-size:11px; color:var(--text-dim); margin-bottom:10px;">
+            Só existe a partir da geração M9 -- em NEO-6/NEO-7/M8 vai dar "sem resposta", é esperado.
+          </div>
+          <div class="readout" id="rfReadout">
+            <div class="row"><span class="k">Antena</span><span class="v" id="rfAnt">—</span></div>
+            <div class="row"><span class="k">Jamming (0-255)</span><span class="v" id="rfJam">—</span></div>
+          </div>
+        </div>
+      </details>
+
+      <div class="panel">
+        <h2>Console <button class="small" id="btnDump">Copiar valores atuais</button></h2>
+        <div id="log"></div>
+      </div>
+    </div>
+
+    <!-- COLUNA DIREITA -->
+    <div>
+      <div class="panel">
+        <h2>Configurar</h2>
+
+        <div class="field">
+          <label>Baudrate</label>
+          <div class="field-row">
+            <select id="selBaud" disabled>
+              <option value="9600">9600</option>
+              <option value="19200">19200</option>
+              <option value="38400">38400</option>
+              <option value="57600">57600</option>
+              <option value="115200" selected>115200</option>
+              <option value="230400">230400</option>
+            </select>
+            <button id="btnApplyBaud" disabled>Aplicar</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Measurement rate (ms)</label>
+          <div class="field-row">
+            <input type="number" id="inRate" value="200" min="50" max="10000" disabled>
+            <button id="btnApplyRate" disabled>Aplicar</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Dynamic model</label>
+          <div class="field-row">
+            <select id="selModel" disabled>
+              <option value="0">Portable</option>
+              <option value="2">Stationary</option>
+              <option value="3">Pedestrian</option>
+              <option value="4">Automotive</option>
+              <option value="5">Sea</option>
+              <option value="6" selected>Airborne 1g</option>
+              <option value="7">Airborne 2g</option>
+              <option value="8">Airborne 4g</option>
+            </select>
+            <button id="btnApplyModel" disabled>Aplicar</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Fix mode</label>
+          <div class="field-row">
+            <select id="selFixMode" disabled>
+              <option value="1">2D only</option>
+              <option value="2" selected>3D only</option>
+              <option value="3">Auto 2D/3D</option>
+            </select>
+            <button id="btnApplyFixMode" disabled>Aplicar</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Persistência</h2>
+        <div style="font-size:11px; color:var(--text-dim); margin-bottom:10px;">
+          Tudo que você aplica no painel ao lado fica só na RAM do GPS e some
+          ao desligar. "Salvar" abaixo grava a configuração atual na memória
+          não-volátil do receptor, pra sobreviver a um power-cycle.
+        </div>
+
+        <div class="field-row" style="margin-bottom:8px;">
+          <label style="display:flex; align-items:center; gap:6px; font-weight:normal;">
+            <input type="checkbox" id="chkSaveFlash">
+            Também gravar em Flash
+          </label>
+        </div>
+        <div id="flashHint" style="font-size:11px; color:var(--text-dim); margin-bottom:10px;"></div>
+
+        <button id="btnSaveConfig" disabled>Salvar (BBR)</button>
+      </div>
+
+      <div class="panel">
+        <h2>Comandos aplicados nesta sessão <button class="small danger" id="btnClearApplied">Limpar</button></h2>
+        <div class="applied-list" id="appliedList"><div class="empty">Nada aplicado ainda.</div></div>
+      </div>
+
+      <div class="panel">
+        <h2>Exportar para C++ <button class="small primary" id="btnExport" disabled>Gerar código</button></h2>
+        <pre id="exportOut" style="display:none;"></pre>
+        <button class="small" id="btnCopy" style="display:none; margin-top:8px;">Copiar</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ==========================================================
+   U-BLOX GPS CONFIG -- Web Serial, sem firmware intermediario
+   Mesma logica de protocolo do projeto PlatformIO (UBX.cpp /
+   UBXConfig.cpp), reimplementada em JS puro pra rodar no navegador.
+   ========================================================== */
+
+const $ = (id) => document.getElementById(id);
+
+function log(msg, cls='l-info'){
+  const line = document.createElement('div');
+  line.className = cls;
+  line.textContent = msg;
+  const box = $('log');
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+// ---------------- checagem de compatibilidade ----------------
+if(!('serial' in navigator)){
+  $('compatWarn').style.display = 'block';
+}
+
+// ---------------- desconexao inesperada (cabo removido, ESP32 resetou, etc.) ----------------
+if('serial' in navigator){
+  navigator.serial.addEventListener('disconnect', (e)=>{
+    if(e.target !== port) return; // desconexao de outra porta, nao a nossa
+    if(fixMonitoring){
+      fixMonitoring = false;
+      clearTimeout(fixLoopHandle);
+      $('btnFixToggle').textContent = 'Iniciar';
+      renderFixEmpty();
+    }
+    setConnectedUI(false);
+    $('statusPill').className = 'status-pill bad';
+    $('statusText').textContent = 'conexao perdida';
+    log('Conexao perdida -- a porta foi removida (cabo desconectado, dispositivo resetou, etc.).', 'l-err');
+    alert('Conexao com o GPS foi perdida. Verifique o cabo/USB e conecte novamente.');
+  });
+}
+
+// ---------------- fila de bytes assincrona ----------------
+class ByteQueue{
+  constructor(){ this.q = []; this.waiters = []; }
+  push(bytes){
+    for(const b of bytes) this.q.push(b);
+    while(this.waiters.length && this.q.length){
+      this.waiters.shift()(this.q.shift());
+    }
+  }
+  clear(){ this.q.length = 0; }
+  pop(timeoutMs){
+    if(this.q.length) return Promise.resolve(this.q.shift());
+    return new Promise((resolve)=>{
+      let done = false;
+      const timer = setTimeout(()=>{
+        if(!done){ done = true; resolve(undefined); }
+      }, timeoutMs);
+      this.waiters.push((b)=>{
+        if(!done){ done = true; clearTimeout(timer); resolve(b); }
+      });
+    });
+  }
+}
+
+// ---------------- estado de conexao ----------------
+let port = null;
+let reader = null;
+let writer = null;
+let queue = new ByteQueue();
+let readLoopActive = false;
+let currentBaud = 115200;
+let connected = false;
+
+async function readLoop(){
+  readLoopActive = true;
+  try{
+    while(readLoopActive){
+      const {value, done} = await reader.read();
+      if(done) break;
+      if(value && value.length) queue.push(value);
+    }
+  }catch(e){
+    // porta fechada / erro -- silencioso, tratado no closePort
+  }
+}
+
+async function closePort(){
+  readLoopActive = false;
+  if(reader){
+    try{ await reader.cancel(); }catch(e){}
+    try{ reader.releaseLock(); }catch(e){}
+    reader = null;
+  }
+  if(writer){
+    try{ writer.releaseLock(); }catch(e){}
+    writer = null;
+  }
+  if(port){
+    try{ await port.close(); }catch(e){}
+  }
+}
+
+async function openAtBaud(baud){
+  await closePort();
+  await port.open({ baudRate: baud });
+  writer = port.writable.getWriter();
+  reader = port.readable.getReader();
+  queue.clear();
+  currentBaud = baud;
+  readLoop();
+}
+
+async function writeBytes(bytes){
+  while(queue.q && queue.q.length) queue.q.shift(); // drena lixo antes de enviar
+  await writer.write(new Uint8Array(bytes));
+}
+
+// ---------------- protocolo UBX ----------------
+
+function ubxChecksum(bytes){
+  let ckA = 0, ckB = 0;
+  for(const b of bytes){ ckA = (ckA + b) & 0xFF; ckB = (ckB + ckA) & 0xFF; }
+  return [ckA, ckB];
+}
+
+function buildPacket(cls, id, payload){
+  const len = payload.length;
+  const head = [cls, id, len & 0xFF, (len>>8) & 0xFF, ...payload];
+  const [ckA, ckB] = ubxChecksum(head);
+  return new Uint8Array([0xB5,0x62, ...head, ckA, ckB]);
+}
+
+async function readByte(deadline){
+  const remaining = deadline - Date.now();
+  if(remaining <= 0) return undefined;
+  return queue.pop(remaining);
+}
+
+// le um pacote UBX cru (sync+cls+id+len+payload+checksum) com prazo absoluto
+async function readUbxPacket(timeoutMs){
+  const deadline = Date.now() + timeoutMs;
+  let b;
+
+  while(true){
+    b = await readByte(deadline); if(b === undefined) return null;
+    if(b !== 0xB5) continue;
+    b = await readByte(deadline); if(b === undefined) return null;
+    if(b !== 0x62) continue;
+    break;
+  }
+
+  const cls = await readByte(deadline); if(cls === undefined) return null;
+  const id  = await readByte(deadline); if(id  === undefined) return null;
+  const l1  = await readByte(deadline); if(l1  === undefined) return null;
+  const l2  = await readByte(deadline); if(l2  === undefined) return null;
+  const length = l1 | (l2 << 8);
+  if(length > 1024) return null;
+
+  const payload = [];
+  for(let i=0;i<length;i++){
+    const pb = await readByte(deadline);
+    if(pb === undefined) return null;
+    payload.push(pb);
+  }
+
+  const ckA = await readByte(deadline); if(ckA === undefined) return null;
+  const ckB = await readByte(deadline); if(ckB === undefined) return null;
+
+  const [calcA, calcB] = ubxChecksum([cls,id,l1,l2, ...payload]);
+  const validChecksum = (ckA === calcA) && (ckB === calcB);
+
+  return { cls, id, length, payload, validChecksum };
+}
+
+async function request(packetBytes, timeoutMs=1500){
+  await writeBytes(packetBytes);
+  return readUbxPacket(timeoutMs);
+}
+
+function isAck(pkt){ return pkt && pkt.validChecksum && pkt.cls===0x05 && pkt.id===0x01; }
+
+// ---------------- comandos fixos ----------------
+const MON_VER   = [0xB5,0x62,0x0A,0x04,0x00,0x00,0x0E,0x34];
+const CFG_PRT   = [0xB5,0x62,0x06,0x00,0x00,0x00,0x06,0x18];
+const CFG_RATE  = [0xB5,0x62,0x06,0x08,0x00,0x00,0x0E,0x30];
+const CFG_NAV5  = [0xB5,0x62,0x06,0x24,0x00,0x00,0x2A,0x84];
+const CFG_GNSS  = [0xB5,0x62,0x06,0x3E,0x00,0x00,0x44,0xD2];
+const NAV_PVT   = [0xB5,0x62,0x01,0x07,0x00,0x00,0x08,0x19];
+const MON_RF    = [0xB5,0x62,0x0A,0x38,0x00,0x00,0x42,0xD0]; // só M9 em diante
+
+const BAUD_CANDIDATES = [9600,19200,38400,57600,115200,230400];
+
+const DYN_MODEL_NAMES = {0:"Portable",2:"Stationary",3:"Pedestrian",4:"Automotive",5:"Sea",6:"Airborne1g",7:"Airborne2g",8:"Airborne4g"};
+const FIX_MODE_NAMES  = {1:"2Donly",2:"3Donly",3:"Auto"};
+const GNSS_NAMES = {0:"GPS",1:"SBAS",2:"Galileo",3:"BeiDou",4:"IMES",5:"QZSS",6:"GLONASS"};
+const PVT_FIX_NAMES = {1:"DR",2:"2D",3:"3D",4:"3D+DR",5:"TimeOnly"};
+
+// ---------------- estado da UI / GPSInfo ----------------
+const gpsState = {
+  model:null, firmware:null, baud:null, rateMs:null, dynModel:null, fixMode:null,
+  dynModelRaw:null, fixModeRaw:null, // valor numerico cru, pra comparar com o <select>
+  generation:null,  // 'NEO-6','NEO-7','M8','M9','M10','?' -- pela hwVersion (confiavel em qualquer firmware)
+  moduleName:null,  // MOD=NEO-M9N etc, quando o firmware informa (mais especifico que 'generation')
+  protver:null,     // numero, ex: 32.01
+  hasFlash:null,    // true/false/null(desconhecido) -- ver deteccao em runDiagnostic()
+  gnss: {}, // { id: true/false } -- so entra se o bloco existir na resposta
+  lastGnssRaw: null, // payload cru do ultimo CFG-GNSS lido, pra reusar no toggle E na exportacao
+  lastCfgPrtRaw: null, // payload cru do ultimo CFG-PRT lido (20 bytes) -- pra exportacao poder montar
+                        // um SET de baudrate sem zerar os outros campos da porta (protocolMask etc.)
+  rf: null // ultimo UBX-MON-RF interpretado (so M9 em diante) -- ver runMonRf()
+};
+
+// hwVersion (8 digitos hex) reportado no MON-VER -- NAO segue o
+// numero da geracao de forma obvia (ex: M9 reporta 00190000, nao
+// 00090000 como seria de se esperar -- confirmado na documentacao
+// oficial). Fonte por modulo:
+//  NEO-6 (Antaris4)  -> 00040007
+//  NEO-7             -> 00070000
+//  M8  (NEO-M8N...)  -> 00080000
+//  M9  (NEO-M9N...)  -> 00190000
+//  M10 (NEO-M10...)  -> 000A0000
+const HW_GENERATIONS = {
+  '00040007': 'NEO-6',
+  '00070000': 'NEO-7',
+  '00080000': 'M8',
+  '00190000': 'M9',
+  '000a0000': 'M10',
+};
+
+function renderState(){
+  $('stModel').textContent    = gpsState.model    ?? '—';
+  $('stGeneration').textContent = gpsState.generation ?? '—';
+  $('stFirmware').textContent = gpsState.firmware ?? '—';
+  $('stBaud').textContent     = gpsState.baud     ?? '—';
+  $('stRate').textContent     = gpsState.rateMs != null ? (gpsState.rateMs + ' ms (' + (1000/gpsState.rateMs).toFixed(1) + ' Hz)') : '—';
+  $('stModel2').textContent   = gpsState.dynModel ?? '—';
+  $('stFixMode').textContent  = gpsState.fixMode  ?? '—';
+
+  const warn = $('genWarning');
+  if(gpsState.generation === 'M10'){
+    warn.style.display = '';
+    warn.textContent = '⚠ M10 detectado: esses comandos "legados" (CFG-*) já estão marcados como obsoletos nesse chip e podem ter suporte parcial/ser removidos em firmwares futuros. Se algo não aplicar, é esperado.';
+  } else if(gpsState.generation && gpsState.generation.startsWith('desconhecida')){
+    warn.style.display = '';
+    warn.textContent = '⚠ Código de hardware não reconhecido (' + gpsState.generation + ') -- pode ser um clone incomum. Os comandos abaixo ainda devem funcionar (são o protocolo básico UBX), mas a identificação do modelo não é confiável.';
+  } else {
+    warn.style.display = 'none';
+  }
+
+  const hint = $('flashHint');
+  if(gpsState.hasFlash === true){
+    hint.textContent = 'Esse módulo reportou firmware carregado de flash externa -- provavelmente tem o chip. Marcar acima deve funcionar.';
+  } else if(gpsState.hasFlash === false){
+    hint.textContent = 'Esse módulo parece rodar direto da ROM interna (sem "EXT" no swVersion) -- é comum em módulos NEO-6/NEO-7 baratos não terem chip de flash. Marcar acima pode não ter efeito nenhum; BBR sozinho já é o padrão seguro.';
+  } else {
+    hint.textContent = 'Rode o Diagnóstico primeiro pra essa dica aparecer com base no seu módulo.';
+  }
+
+  document.querySelectorAll('.gnss-item').forEach(el=>{
+    const id = Number(el.dataset.id);
+    if(gpsState.gnss[id] === undefined){
+      el.classList.add('disabled');
+      el.classList.remove('on');
+    } else {
+      el.classList.remove('disabled');
+      el.classList.toggle('on', gpsState.gnss[id]);
+    }
+  });
+
+  $('btnExport').disabled = !connected || !hasExportableState();
+
+  syncApplyButtons();
+}
+
+// Desativa cada botao "Aplicar" quando o valor selecionado ja e igual
+// ao que o GPS reportou por ultimo -- evita reenviar o mesmo comando
+// a toa e deixa visualmente claro o que realmente mudaria.
+function syncApplyButtons(){
+  if(!connected) return; // setConnectedUI ja cuida do estado desconectado
+
+  $('btnApplyBaud').disabled =
+    gpsState.baud !== null && Number($('selBaud').value) === gpsState.baud;
+
+  $('btnApplyRate').disabled =
+    gpsState.rateMs !== null && Number($('inRate').value) === gpsState.rateMs;
+
+  $('btnApplyModel').disabled =
+    gpsState.dynModelRaw !== null && Number($('selModel').value) === gpsState.dynModelRaw;
+
+  $('btnApplyFixMode').disabled =
+    gpsState.fixModeRaw !== null && Number($('selFixMode').value) === gpsState.fixModeRaw;
+}
+
+// Pisca a linha do painel "Estado atual" de verde (sucesso) ou
+// vermelho (falha) por um instante -- feedback visual imediato alem
+// da mensagem no console.
+function flashRow(rowId, ok){
+  const row = $(rowId)?.closest('.row');
+  if(!row) return;
+  row.classList.remove('flash-ok','flash-err');
+  void row.offsetWidth; // forca reflow p/ reiniciar a animacao se clicar repetido
+  row.classList.add(ok ? 'flash-ok' : 'flash-err');
+}
+
+// ---------------- comandos aplicados (dedup por categoria) ----------------
+// key: 'baud' | 'rate' | 'dynModel' | 'fixMode' | 'gnss:<id>'
+const CATEGORY_ORDER = ['baud','rate','dynModel','fixMode','gnss:0','gnss:1','gnss:2','gnss:3','gnss:4','gnss:5','gnss:6'];
+const applied = new Map();
+
+function recordApplied(key, description, packetBytes, isBaudrateChange=false, newBaud=0){
+  applied.set(key, { description, packet: Array.from(packetBytes), isBaudrateChange, newBaud });
+  renderApplied();
+}
+
+function renderApplied(){
+  const box = $('appliedList');
+  box.innerHTML = '';
+  if(applied.size === 0){
+    box.innerHTML = '<div class="empty">Nada aplicado ainda.</div>';
+    return;
+  }
+  const keys = CATEGORY_ORDER.filter(k=>applied.has(k));
+  for(const key of keys){
+    const e = applied.get(key);
+    const row = document.createElement('div');
+    row.className = 'applied-item';
+    row.innerHTML = `<span class="desc">${e.description}</span><span class="cat">${key}</span>`;
+    box.appendChild(row);
+  }
+}
+
+$('btnClearApplied').onclick = ()=>{
+  applied.clear();
+  renderApplied();
+};
+
+// ---------------- exportar C++ ----------------
+// IMPORTANTE: a exportacao NAO depende do que foi clicado em "Aplicar"
+// nesta sessao (isso e so o log ao lado, "Comandos aplicados nesta
+// sessao"). Ela e montada a partir do gpsState -- ou seja, do que o
+// diagnostico leu do GPS de verdade. Assim, se voce so conectar, rodar
+// o Diagnostico (sem mudar nada porque ja esta como voce quer) e
+// exportar, sai um bloco completo que FORCA toda a configuracao atual
+// -- inclusive o que foi configurado em uma sessao anterior, ou que
+// veio de fabrica, e nao so o que foi mexido agora.
+function hasExportableState(){
+  return gpsState.baud !== null ||
+         gpsState.rateMs !== null ||
+         gpsState.dynModelRaw !== null ||
+         gpsState.fixModeRaw !== null ||
+         (gpsState.lastGnssRaw && Object.keys(gpsState.gnss).length > 0);
+}
+
+function buildExportCommands(){
+  const cmds = [];
+
+  // Baudrate -- precisa do payload cru do ultimo CFG-PRT lido pra nao
+  // zerar os outros campos da porta (protocolMask etc). Sem esse
+  // payload (nunca rodou diagnostico/apply de baud), pula -- exportar
+  // um CFG-PRT incompleto seria pior que nao exportar.
+  if(gpsState.baud !== null && gpsState.lastCfgPrtRaw){
+    const payload = gpsState.lastCfgPrtRaw.slice(0, 20);
+    const b = gpsState.baud;
+    payload[8]  = b & 0xFF;
+    payload[9]  = (b >> 8) & 0xFF;
+    payload[10] = (b >> 16) & 0xFF;
+    payload[11] = (b >> 24) & 0xFF;
+    cmds.push({
+      description: 'Baudrate -> ' + b,
+      packet: buildPacket(0x06, 0x00, payload),
+      isBaudrateChange: true,
+      newBaud: b
+    });
+  }
+
+  if(gpsState.rateMs !== null){
+    const ms = gpsState.rateMs;
+    const payload = [ms & 0xFF, (ms >> 8) & 0xFF, 0x01, 0x00, 0x01, 0x00];
+    cmds.push({
+      description: 'CFG-RATE measurementRate=' + ms + 'ms',
+      packet: buildPacket(0x06, 0x08, payload),
+      isBaudrateChange: false,
+      newBaud: 0
+    });
+  }
+
+  // Dynamic Model + Fix Mode viajam no mesmo pacote (CFG-NAV5) --
+  // um so SET com mask indicando quais campos aplicar, em vez de dois
+  // pacotes separados.
+  if(gpsState.dynModelRaw !== null || gpsState.fixModeRaw !== null){
+    const payload = new Array(36).fill(0);
+    let mask = 0;
+    const parts = [];
+
+    if(gpsState.dynModelRaw !== null){
+      mask |= 0x0001;
+      payload[2] = gpsState.dynModelRaw;
+      parts.push('dynamicModel=' + (gpsState.dynModel ?? gpsState.dynModelRaw));
+    }
+    if(gpsState.fixModeRaw !== null){
+      mask |= 0x0004;
+      payload[3] = gpsState.fixModeRaw;
+      parts.push('fixMode=' + (gpsState.fixMode ?? gpsState.fixModeRaw));
+    }
+
+    payload[0] = mask & 0xFF;
+    payload[1] = (mask >> 8) & 0xFF;
+
+    cmds.push({
+      description: 'CFG-NAV5 ' + parts.join(', '),
+      packet: buildPacket(0x06, 0x24, payload),
+      isBaudrateChange: false,
+      newBaud: 0
+    });
+  }
+
+  // GNSS -- um UNICO pacote com todos os blocos (e assim que o
+  // CFG-GNSS funciona: manda a lista inteira, nao da pra ligar/
+  // desligar uma constelacao isolada). Usa o ultimo payload lido
+  // (lastGnssRaw) como base e so troca os bits de habilitado
+  // conforme o que esta em gpsState.gnss.
+  if(gpsState.lastGnssRaw && Object.keys(gpsState.gnss).length > 0){
+    const payload = gpsState.lastGnssRaw.slice();
+    const blocks = payload[3];
+    const onNames = [];
+
+    for(let i=0; i<blocks; i++){
+      const pos = 4 + i*8;
+      if(pos+8 > payload.length) break;
+
+      const id = payload[pos];
+      if(gpsState.gnss[id] === undefined) continue;
+
+      let flags = payload[pos+4] | (payload[pos+5]<<8) | (payload[pos+6]<<16) | (payload[pos+7]<<24);
+      flags = gpsState.gnss[id] ? (flags | 0x01) : (flags & ~0x01);
+
+      payload[pos+4] = flags & 0xFF;
+      payload[pos+5] = (flags >> 8) & 0xFF;
+      payload[pos+6] = (flags >> 16) & 0xFF;
+      payload[pos+7] = (flags >> 24) & 0xFF;
+
+      if(gpsState.gnss[id]) onNames.push(GNSS_NAMES[id] ?? ('id' + id));
+    }
+
+    cmds.push({
+      description: 'CFG-GNSS (ligadas: ' + (onNames.join('+') || 'nenhuma') + ')',
+      packet: buildPacket(0x06, 0x3E, payload),
+      isBaudrateChange: false,
+      newBaud: 0
+    });
+  }
+
+  return cmds;
+}
+
+function makeIdentifier(index, description){
+  let id = 'CMD_' + String(index).padStart(2,'0') + '_';
+  for(const ch of description){
+    id += /[A-Za-z0-9]/.test(ch) ? ch.toUpperCase() : '_';
+  }
+  return id;
+}
+
+function toHexArray(bytes){
+  return bytes.map(b => '0x' + b.toString(16).toUpperCase().padStart(2,'0')).join(',');
+}
+
+$('btnExport').onclick = ()=>{
+  const cmds = buildExportCommands();
+
+  let out = '';
+  out += '// ---- COLE O BLOCO ABAIXO EM gpsSettings.h ----\n';
+  out += '// Gerado pela interface web (Web Serial) a partir do estado atual\n';
+  out += '// do GPS (nao so do que foi mexido nesta sessao) -- forca TODA a\n';
+  out += '// configuracao relevante, entao funciona mesmo se o GPS perder a\n';
+  out += '// config salva (bateria/BBR descarregada) e voltar de fabrica:\n';
+  out += '// reenviar esses comandos no setup() recoloca tudo certo.\n';
+  out += '// ' + cmds.length + ' comando(s).\n\n';
+
+  const ids = [];
+  cmds.forEach((e, i)=>{
+    const id = makeIdentifier(i, e.description);
+    ids.push({id, e});
+    out += '// ' + e.description + '\n';
+    out += 'inline constexpr uint8_t ' + id + '[] = {' + toHexArray(e.packet) + '};\n\n';
+  });
+
+  out += 'inline constexpr Command Commands[] = {\n';
+  ids.forEach(({id, e})=>{
+    out += '    { "' + e.description + '", ' + id + ', sizeof(' + id + '), ' +
+           (e.isBaudrateChange ? 'true' : 'false') + ', ' + e.newBaud + 'u },\n';
+  });
+  out += '};\n\n';
+  out += 'constexpr size_t COMMAND_COUNT = sizeof(Commands)/sizeof(Commands[0]);\n';
+  out += '// ---- FIM DO BLOCO ----';
+
+  $('exportOut').textContent = out;
+  $('exportOut').style.display = 'block';
+  $('btnCopy').style.display = 'inline-block';
+};
+
+$('btnCopy').onclick = async ()=>{
+  await navigator.clipboard.writeText($('exportOut').textContent);
+  $('btnCopy').textContent = 'Copiado!';
+  setTimeout(()=>{ $('btnCopy').textContent = 'Copiar'; }, 1200);
+};
+
+// ---------------- conexao ----------------
+['selBaud','inRate','selModel','selFixMode'].forEach(id=>{
+  $(id).addEventListener('change', syncApplyButtons);
+  $(id).addEventListener('input', syncApplyButtons);
+});
+
+function setConnectedUI(isConnected){
+  connected = isConnected;
+  $('statusPill').className = 'status-pill ' + (isConnected ? 'ok' : '');
+  $('statusText').textContent = isConnected ? ('conectado @ ' + currentBaud) : 'desconectado';
+  $('btnConnect').disabled = isConnected;
+  $('btnDisconnect').disabled = !isConnected;
+  ['btnDiag','selBaud','btnApplyBaud','inRate','btnApplyRate','selModel','btnApplyModel','selFixMode','btnApplyFixMode','btnFixToggle','btnSaveConfig','chkSaveFlash','btnMonRf']
+    .forEach(id => $(id).disabled = !isConnected);
+
+  if(isConnected) syncApplyButtons(); // reavalia os Aplicar (o forEach acima habilitou todos)
+  else $('btnExport').disabled = true;
+}
+
+async function detectBaudrate(){
+  for(const baud of BAUD_CANDIDATES){
+    await openAtBaud(baud);
+
+    for(let attempt = 1; attempt <= 2; attempt++){
+      log('  tentando ' + baud + ' (tentativa ' + attempt + '/2)...');
+
+      // Depois de abrir a porta o modulo pode levar um instante pra
+      // estabilizar -- e o motivo mais comum de a 1a tentativa falhar
+      // mesmo no baud certo. So espera essa pausa antes da 1a tentativa;
+      // entre tentativas o proprio timeout do request() ja da folga.
+      if(attempt === 1) await new Promise(r=>setTimeout(r, 150));
+
+      const resp = await request(MON_VER, 700);
+      if(resp && resp.validChecksum) return baud;
+    }
+  }
+  return 0;
+}
+
+$('btnConnect').onclick = async ()=>{
+  try{
+    port = await navigator.serial.requestPort();
+    log('Detectando baudrate do GPS...');
+    const detected = await detectBaudrate();
+
+    if(detected){
+      log('Baudrate detectado: ' + detected, 'l-ok');
+      setConnectedUI(true);
+      $('selBaud').value = String(detected);
+      gpsState.baud = detected;
+      renderState();
+      await runDiagnostic(); // já popula tudo, sem precisar de outro clique
+    } else {
+      log('Nao respondeu em nenhum baud testado. Confira fiacao/alimentacao.', 'l-err');
+      await openAtBaud(115200);
+      setConnectedUI(true);
+    }
+  }catch(e){
+    if(e.name === 'NotFoundError'){
+      log('Nenhuma porta selecionada.', 'l-warn');
+    } else {
+      log('Erro ao conectar: ' + e.message, 'l-err');
+    }
+  }
+};
+
+$('btnDisconnect').onclick = async ()=>{
+  if(fixMonitoring){
+    fixMonitoring = false;
+    clearTimeout(fixLoopHandle);
+    $('btnFixToggle').textContent = 'Iniciar';
+    renderFixEmpty();
+  }
+  await closePort();
+  setConnectedUI(false);
+  log('Desconectado.');
+};
+
+// ---------------- diagnostico ----------------
+function diagDelay(){ return new Promise(r=>setTimeout(r, 150)); }
+
+async function runDiagnostic(){
+  log('Rodando diagnostico completo...');
+
+  let resp = await request(MON_VER, 1000);
+  if(resp && resp.validChecksum){
+    const text = resp.payload.map(b => (b>=32&&b<=126) ? String.fromCharCode(b) : '\n').join('');
+    const swLine = text.split('\n')[0] || '';
+
+    const protverMatch = text.match(/PROTVER[= ]?([\d.]+)/);
+    gpsState.protver = protverMatch ? protverMatch[1] : null;
+
+    const modMatch = text.match(/MOD=([^\s\n]*)/);
+    gpsState.moduleName = modMatch ? modMatch[1].trim() : null;
+
+    gpsState.generation = null;
+    for(const [code, gen] of Object.entries(HW_GENERATIONS)){
+      if(text.toUpperCase().includes(code.toUpperCase())){
+        gpsState.generation = gen;
+        break;
+      }
+    }
+
+    // "EXT CORE ..." no swVersion = firmware carregado de flash externa
+    // (ou seja, esse modulo TEM flash). So "ROM CORE"/numero de versao
+    // sem EXT = roda de ROM interna, sem flash. Fonte: doc oficial
+    // u-blox + gpsd (ver notas no chat).
+    gpsState.hasFlash = /\bEXT\b/i.test(swLine);
+
+    gpsState.model = gpsState.moduleName
+      ? gpsState.moduleName
+      : (gpsState.generation ? ('u-blox ' + gpsState.generation + ' (generico/clone)') : 'Desconhecido');
+
+    gpsState.firmware = protverMatch ? ('PROTVER ' + protverMatch[1]) : null;
+
+    log('MON-VER ok', 'l-ok');
+    flashRow('stModel', true);
+    flashRow('stFirmware', true);
+  } else {
+    log('MON-VER sem resposta', 'l-warn');
+    flashRow('stModel', false);
+    flashRow('stFirmware', false);
+  }
+  await diagDelay();
+
+  resp = await request(CFG_PRT, 1000);
+  if(resp && resp.validChecksum && resp.length>=20){
+    const p = resp.payload;
+    gpsState.baud = p[8] | (p[9]<<8) | (p[10]<<16) | (p[11]<<24);
+    gpsState.lastCfgPrtRaw = p.slice(0, 20);
+    // Sincroniza o <select> tambem -- antes so acontecia no connect
+    // inicial (btnConnect), entao rodar Diagnostico de novo depois
+    // deixava o dropdown desatualizado mesmo com gpsState.baud certo.
+    if(document.querySelector('#selBaud option[value="' + gpsState.baud + '"]')){
+      $('selBaud').value = String(gpsState.baud);
+    }
+    log('CFG-PRT ok', 'l-ok');
+    flashRow('stBaud', true);
+  } else {
+    log('CFG-PRT sem resposta', 'l-warn');
+    flashRow('stBaud', false);
+  }
+  await diagDelay();
+
+  resp = await request(CFG_RATE, 1000);
+  if(resp && resp.validChecksum && resp.length>=6){
+    gpsState.rateMs = resp.payload[0] | (resp.payload[1]<<8);
+    log('CFG-RATE ok', 'l-ok');
+    flashRow('stRate', true);
+  } else {
+    log('CFG-RATE sem resposta', 'l-warn');
+    flashRow('stRate', false);
+  }
+  await diagDelay();
+
+  resp = await request(CFG_NAV5, 1000);
+  if(resp && resp.validChecksum && resp.length>=36){
+    gpsState.dynModelRaw = resp.payload[2];
+    gpsState.fixModeRaw  = resp.payload[3];
+    gpsState.dynModel = DYN_MODEL_NAMES[resp.payload[2]] ?? 'Unknown';
+    gpsState.fixMode  = FIX_MODE_NAMES[resp.payload[3]] ?? 'Unknown';
+    log('CFG-NAV5 ok', 'l-ok');
+    flashRow('stModel2', true);
+    flashRow('stFixMode', true);
+  } else {
+    log('CFG-NAV5 sem resposta', 'l-warn');
+    flashRow('stModel2', false);
+    flashRow('stFixMode', false);
+  }
+  await diagDelay();
+
+  resp = await request(CFG_GNSS, 1000);
+  if(resp && resp.validChecksum && resp.length>=4){
+    gpsState.lastGnssRaw = resp.payload.slice();
+    gpsState.gnss = {};
+    const blocks = resp.payload[3];
+    for(let i=0;i<blocks;i++){
+      const pos = 4 + i*8;
+      if(pos+8 > resp.length) break;
+      const id = resp.payload[pos];
+      const flags = resp.payload[pos+4] | (resp.payload[pos+5]<<8) | (resp.payload[pos+6]<<16) | (resp.payload[pos+7]<<24);
+      gpsState.gnss[id] = !!(flags & 1);
+    }
+    log('CFG-GNSS ok (' + blocks + ' blocos)', 'l-ok');
+  } else log('CFG-GNSS sem resposta', 'l-warn');
+
+  renderState();
+  log('Diagnostico concluido.', 'l-ok');
+}
+
+$('btnDiag').onclick = runDiagnostic;
+
+const ANT_STATUS_NAMES = {0:'iniciando', 1:'desconhecido', 2:'OK', 3:'curto-circuito', 4:'circuito aberto (desconectada?)'};
+
+$('btnMonRf').onclick = async ()=>{
+  log('Consultando MON-RF (interferência/antena)...');
+
+  const resp = await request(MON_RF, 1000);
+
+  if(!resp || !resp.validChecksum || resp.length < 4){
+    log('MON-RF sem resposta -- normal em NEO-6/NEO-7/M8 (só existe a partir do M9).', 'l-warn');
+    $('rfAnt').textContent = '—';
+    $('rfJam').textContent = '—';
+    return;
+  }
+
+  const nBlocks = resp.payload[1];
+
+  if(nBlocks < 1 || resp.length < 4 + 24){
+    log('MON-RF respondeu mas sem nenhum bloco de RF.', 'l-warn');
+    return;
+  }
+
+  // So le o primeiro bloco (a maioria dos modulos tem uma unica
+  // entrada de antena) -- offsets conforme UBX-MON-RF v0.
+  const p = resp.payload;
+  const antStatus = p[6];
+  const jamInd    = p[20];
+
+  $('rfAnt').textContent = ANT_STATUS_NAMES[antStatus] ?? ('desconhecido (' + antStatus + ')');
+  $('rfJam').textContent = jamInd + (jamInd > 150 ? ' (alto -- possível interferência por perto, ex: ESC/motor)' : '');
+
+  log('MON-RF ok (' + nBlocks + ' bloco(s)).', 'l-ok');
+};
+
+// ---------------- aplicar configuracoes ----------------
+
+$('btnApplyBaud').onclick = async ()=>{
+  const newBaud = Number($('selBaud').value);
+  log('Lendo CFG-PRT atual...');
+
+  const cur = await request(CFG_PRT, 1000);
+  if(!cur || !cur.validChecksum || cur.length < 20){
+    log('Falha ao ler CFG-PRT -- abortando troca de baud.', 'l-err');
+    return;
+  }
+
+  const payload = cur.payload.slice(0,20);
+  payload[8]  = newBaud & 0xFF;
+  payload[9]  = (newBaud >> 8) & 0xFF;
+  payload[10] = (newBaud >> 16) & 0xFF;
+  payload[11] = (newBaud >> 24) & 0xFF;
+
+  gpsState.lastCfgPrtRaw = payload.slice();
+
+  const packet = buildPacket(0x06, 0x00, payload);
+
+  // fire-and-forget -- sem ACK por natureza (receptor pode mudar de
+  // baud antes de qualquer resposta chegar)
+  await writeBytes(packet);
+  log('Comando de baudrate enviado. Reabrindo porta em ' + newBaud + '...');
+
+  await new Promise(r=>setTimeout(r, 200));
+  await openAtBaud(newBaud);
+  await new Promise(r=>setTimeout(r, 200));
+
+  gpsState.baud = newBaud;
+  renderState();
+  $('statusText').textContent = 'conectado @ ' + currentBaud;
+
+  recordApplied('baud', 'Baudrate -> ' + newBaud, packet, true, newBaud);
+  flashRow('stBaud', true);
+  log('Baudrate trocado para ' + newBaud + '.', 'l-ok');
+};
+
+$('btnApplyRate').onclick = async ()=>{
+  const ms = Number($('inRate').value);
+  if(!ms || ms < 25 || ms > 65535){ log('Valor de rate invalido.', 'l-err'); return; }
+
+  const payload = [ms & 0xFF, (ms>>8)&0xFF, 0x01,0x00, 0x01,0x00];
+  const packet = buildPacket(0x06, 0x08, payload);
+  const resp = await request(packet, 1500);
+
+  if(isAck(resp)){
+    gpsState.rateMs = ms;
+    renderState();
+    recordApplied('rate', 'CFG-RATE measurementRate=' + ms + 'ms', packet);
+    flashRow('stRate', true);
+    log('Rate aplicado: ' + ms + 'ms.', 'l-ok');
+  } else {
+    flashRow('stRate', false);
+    log('Sem ACK ao aplicar rate.', 'l-err');
+  }
+};
+
+$('btnApplyModel').onclick = async ()=>{
+  const model = Number($('selModel').value);
+  const payload = new Array(36).fill(0);
+  payload[0] = 0x01; payload[1] = 0x00; payload[2] = model;
+
+  const packet = buildPacket(0x06, 0x24, payload);
+  const resp = await request(packet, 1500);
+
+  if(isAck(resp)){
+    gpsState.dynModelRaw = model;
+    gpsState.dynModel = DYN_MODEL_NAMES[model] ?? 'Unknown';
+    renderState();
+    recordApplied('dynModel', 'CFG-NAV5 dynamicModel=' + gpsState.dynModel, packet);
+    flashRow('stModel2', true);
+    log('Dynamic model aplicado: ' + gpsState.dynModel + '.', 'l-ok');
+  } else {
+    flashRow('stModel2', false);
+    log('Sem ACK ao aplicar dynamic model.', 'l-err');
+  }
+};
+
+$('btnApplyFixMode').onclick = async ()=>{
+  const mode = Number($('selFixMode').value);
+  const payload = new Array(36).fill(0);
+  payload[0] = 0x04; payload[1] = 0x00; payload[3] = mode;
+
+  const packet = buildPacket(0x06, 0x24, payload);
+  const resp = await request(packet, 1500);
+
+  if(isAck(resp)){
+    gpsState.fixModeRaw = mode;
+    gpsState.fixMode = FIX_MODE_NAMES[mode] ?? 'Unknown';
+    renderState();
+    recordApplied('fixMode', 'CFG-NAV5 fixMode=' + gpsState.fixMode, packet);
+    flashRow('stFixMode', true);
+    log('Fix mode aplicado: ' + gpsState.fixMode + '.', 'l-ok');
+  } else {
+    flashRow('stFixMode', false);
+    log('Sem ACK ao aplicar fix mode.', 'l-err');
+  }
+};
+
+$('btnSaveConfig').onclick = async ()=>{
+  const alsoFlash = $('chkSaveFlash').checked;
+  const deviceMask = alsoFlash ? 0x03 : 0x01; // BBR(0x01) sempre + Flash(0x02) se marcado
+
+  log('Salvando configuracao atual (' + (alsoFlash ? 'BBR + Flash' : 'BBR') + ')...');
+
+  // CFG-CFG: clearMask=0 (nao limpa nada), saveMask=0xFFFFFFFF (salva tudo
+  // que esta em RAM agora)
+  const payload = [
+    0,0,0,0,          // clearMask
+    0xFF,0xFF,0xFF,0xFF, // saveMask
+    0,0,0,0,          // loadMask
+    deviceMask
+  ];
+  const packet = buildPacket(0x06, 0x09, payload);
+  const resp = await request(packet, 1500);
+
+  if(isAck(resp)){
+    log('Configuracao salva (' + (alsoFlash ? 'BBR + Flash' : 'BBR') + ').', 'l-ok');
+    if(!alsoFlash) log('So em BBR: some se a bateria/supercap de backup do modulo descarregar. Marque "Também gravar em Flash" pra permanencia total (se o modulo tiver o chip).', 'l-warn');
+  } else {
+    log('Sem ACK ao salvar config.', 'l-err');
+  }
+};
+
+// ---------------- toggle GNSS (clique no painel de estado) ----------------
+document.querySelectorAll('.gnss-item').forEach(el=>{
+  el.addEventListener('click', async ()=>{
+    if(!connected){ return; }
+    const id = Number(el.dataset.id);
+
+    if(gpsState.gnss[id] === undefined){
+      log('Rode "Diagnostico completo" antes de mexer no GNSS (precisa saber os blocos reais do chip).', 'l-warn');
+      return;
+    }
+
+    const enable = !gpsState.gnss[id];
+    log((enable?'Ligando ':'Desligando ') + GNSS_NAMES[id] + '...');
+
+    const cur = await request(CFG_GNSS, 1000);
+    if(!cur || !cur.validChecksum || cur.length < 4){
+      log('Falha ao ler CFG-GNSS atual.', 'l-err');
+      return;
+    }
+
+    const payload = cur.payload.slice();
+    const blocks = payload[3];
+    let found = false;
+
+    for(let i=0;i<blocks;i++){
+      const pos = 4 + i*8;
+      if(pos+8 > payload.length) break;
+      if(payload[pos] !== id) continue;
+
+      let flags = payload[pos+4] | (payload[pos+5]<<8) | (payload[pos+6]<<16) | (payload[pos+7]<<24);
+      if(enable) flags |= 0x01; else flags &= ~0x01;
+
+      payload[pos+4] = flags & 0xFF;
+      payload[pos+5] = (flags>>8) & 0xFF;
+      payload[pos+6] = (flags>>16) & 0xFF;
+      payload[pos+7] = (flags>>24) & 0xFF;
+      found = true;
+      break;
+    }
+
+    if(!found){
+      log(GNSS_NAMES[id] + ' nao existe nesse receptor (sem bloco no CFG-GNSS).', 'l-err');
+      return;
+    }
+
+    const packet = buildPacket(0x06, 0x3E, payload);
+    const resp = await request(packet, 1500);
+
+    if(isAck(resp)){
+      gpsState.gnss[id] = enable;
+      gpsState.lastGnssRaw = payload.slice();
+      renderState();
+      recordApplied('gnss:' + id, 'CFG-GNSS ' + GNSS_NAMES[id] + '=' + (enable?'ON':'OFF'), packet);
+      log(GNSS_NAMES[id] + ' ' + (enable?'ligado':'desligado') + '.', 'l-ok');
+    } else if(resp && resp.cls===0x05 && resp.id===0x00){
+      log('Receptor recusou (NACK) -- combinacao de constelacoes incompativel nesse hardware.', 'l-err');
+    } else {
+      log('Sem resposta ao tentar alterar ' + GNSS_NAMES[id] + '.', 'l-err');
+    }
+  });
+});
+
+// ---------------- monitor de fix (NAV-PVT) ----------------
+let fixMonitoring = false;
+let fixLoopHandle = null;
+
+function renderFixEmpty(){
+  ['fxFix','fxSats','fxLat','fxLon','fxAlt','fxAcc','fxPdop'].forEach(id => $(id).textContent = '—');
+}
+
+async function fixMonitorStep(){
+  if(!fixMonitoring) return;
+
+  const resp = await request(NAV_PVT, 1200);
+
+  if(!resp || !resp.validChecksum || resp.length < 78){
+    $('fxFix').textContent = '(sem fix / sem resposta)';
+  } else {
+    const p = resp.payload;
+    const fixType = p[20];
+    const numSV = p[23];
+
+    const dv = new DataView(new Uint8Array(p).buffer);
+    const lon  = dv.getInt32(24, true);
+    const lat  = dv.getInt32(28, true);
+    const hMSL = dv.getInt32(36, true);
+    const hAcc = dv.getUint32(40, true);
+    const pDOP = dv.getUint16(76, true);
+
+    $('fxFix').textContent  = PVT_FIX_NAMES[fixType] ?? 'SemFix';
+    $('fxSats').textContent = numSV;
+    $('fxLat').textContent  = (lat / 1e7).toFixed(7);
+    $('fxLon').textContent  = (lon / 1e7).toFixed(7);
+    $('fxAlt').textContent  = (hMSL / 1000).toFixed(1) + ' m';
+    $('fxAcc').textContent  = (hAcc / 1000).toFixed(1) + ' m';
+    $('fxPdop').textContent = (pDOP / 100).toFixed(2);
+  }
+
+  if(fixMonitoring) fixLoopHandle = setTimeout(fixMonitorStep, 300);
+}
+
+$('btnFixToggle').onclick = ()=>{
+  fixMonitoring = !fixMonitoring;
+  $('btnFixToggle').textContent = fixMonitoring ? 'Parar' : 'Iniciar';
+
+  if(fixMonitoring){
+    log('Monitor de fix iniciado.');
+    fixMonitorStep();
+  } else {
+    log('Monitor de fix parado.');
+    clearTimeout(fixLoopHandle);
+    renderFixEmpty();
+  }
+};
+
+$('btnDump').onclick = ()=>{
+  log('---- valores atuais (ja coletados, sem consultar o GPS de novo) ----');
+  log('Modelo............ ' + (gpsState.model ?? '—'));
+  log('Firmware.......... ' + (gpsState.firmware ?? '—'));
+  log('Baudrate.......... ' + (gpsState.baud ?? '—'));
+  log('Measurement rate.. ' + (gpsState.rateMs != null ? gpsState.rateMs + 'ms (' + (1000/gpsState.rateMs).toFixed(1) + 'Hz)' : '—'));
+  log('Dynamic model..... ' + (gpsState.dynModel ?? '—') + (gpsState.dynModelRaw != null ? ' (' + gpsState.dynModelRaw + ')' : ''));
+  log('Fix mode.......... ' + (gpsState.fixMode ?? '—') + (gpsState.fixModeRaw != null ? ' (' + gpsState.fixModeRaw + ')' : ''));
+
+  const gnssEntries = Object.keys(gpsState.gnss);
+  if(gnssEntries.length === 0){
+    log('GNSS.............. (rode o diagnostico primeiro)');
+  } else {
+    for(const id of gnssEntries){
+      log('  ' + (GNSS_NAMES[id] ?? id) + '.......... ' + (gpsState.gnss[id] ? 'ON' : 'OFF'));
+    }
+  }
+  log('----------------------------------------------------------------');
+};
+
+setConnectedUI(false);
+renderState();
+renderFixEmpty();
+log('Pronto. Clique em "Conectar" e selecione a porta COM do GPS.');
+</script>
+</body>
+</html>
