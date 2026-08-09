@@ -1,6 +1,6 @@
 {
   "name": "ApplyGpsConfig",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Aplica em runtime, via UART, a configuracao de um receptor GPS u-blox (NEO-6/7/M8/M9) exportada pela interface web ublox-gps-configurator (index.html deste repositorio). Reenvia os comandos UBX no setup() do firmware, com confirmacao por ACK, corrigindo o caso do GPS perder a config salva (bateria/BBR descarregada) e voltar de fabrica.",
   "keywords": ["gps", "ublox", "neo-6m", "neo-7m", "neo-m8n", "neo-m9n", "ubx", "gnss"],
   "repository": {

@@ -95,9 +95,23 @@ namespace
         return r.received && r.validChecksum && r.cls == 0x05 && r.id == 0x01;
     }
 
+    // Drena lixo acumulado antes de mandar -- limitado no tempo (50ms):
+    // se o GPS estiver despejando NMEA continuamente (rate de medicao
+    // alto, varios satelites a vista = sentencas GSV longas -- e
+    // u-blox guarda o rate configurado na NVRAM/BBR, sobrevive a
+    // poweroff), essa fila pode nunca ficar vazia de verdade -- sem
+    // limite, isso trava aqui pra sempre (visto em hardware real: o
+    // segundo comando de uma sequencia nunca era mandado, ApplyGpsConfig
+    // ficava preso indefinidamente logo apos uma troca de baudrate).
+    // Uns bytes de NMEA sobrando no buffer nao atrapalham a resposta
+    // UBX -- readUbxResponse() ja pula qualquer coisa que nao seja o
+    // sync 0xB5 0x62.
     void sendPacket(HardwareSerial& s, const uint8_t* packet, size_t length)
     {
-        while(s.available()) s.read(); // drena lixo acumulado antes de mandar
+        uint32_t deadline = millis() + 50;
+        while(s.available() && (int32_t)(deadline - millis()) > 0)
+            s.read();
+
         s.write(packet, length);
         s.flush();
     }
@@ -159,9 +173,13 @@ namespace
     const uint8_t POLL_CFG_NAV5[] = {0xB5,0x62,0x06,0x24,0x00,0x00,0x2A,0x84};
     const uint8_t POLL_CFG_GNSS[] = {0xB5,0x62,0x06,0x3E,0x00,0x00,0x44,0xD2};
 
+    // Mesmo motivo do limite de tempo em sendPacket() -- NMEA continuo
+    // pode manter available() sempre verdadeiro.
     void clearRx(HardwareSerial& s)
     {
-        while(s.available()) s.read();
+        uint32_t deadline = millis() + 50;
+        while(s.available() && (int32_t)(deadline - millis()) > 0)
+            s.read();
     }
 
     // Manda 'pollPacket' e le respostas ate achar uma com classe/id
