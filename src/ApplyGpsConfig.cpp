@@ -314,12 +314,43 @@ namespace
 
             sendUbxUnlock(gpsSerial, baud);
             delay(50); // tempo do modulo aplicar a mascara de protocolo antes do poll
+
+#ifdef GPS_INIT_DEBUG
+            // Antes de drenar/perguntar nada, olha o que ja chegou --
+            // se o modulo estiver mandando NMEA sozinho nesse baud, da
+            // pra ver aqui (prova que a UART/fiacao funciona nesse baud,
+            // mesmo que o poll UBX abaixo nao ache resposta).
+            {
+                size_t n = 0;
+                char preview[41];
+                while(gpsSerial.available() && n < sizeof(preview) - 1)
+                    preview[n++] = (char)gpsSerial.read();
+                preview[n] = '\0';
+
+                Serial.printf("[ApplyGpsConfig] baud %lu: %u bytes antes do poll", (unsigned long)baud, (unsigned)n);
+                if(n > 0) { Serial.print(" -- \""); Serial.print(preview); Serial.print("\""); }
+                Serial.println();
+            }
+#else
             clearRx(gpsSerial);
+#endif
 
             sendPacket(gpsSerial, POLL_CFG_PRT, sizeof(POLL_CFG_PRT));
 
             UbxResponse resp;
-            if(readUbxResponse(gpsSerial, resp, 500) && resp.validChecksum)
+            bool gotFrame = readUbxResponse(gpsSerial, resp, 500);
+
+#ifdef GPS_INIT_DEBUG
+            if(!gotFrame)
+                Serial.printf("[ApplyGpsConfig] baud %lu: sem frame 0xB5 0x62 em 500ms\n", (unsigned long)baud);
+            else
+                Serial.printf(
+                    "[ApplyGpsConfig] baud %lu: frame recebido cls=0x%02X id=0x%02X len=%u checksum=%s\n",
+                    (unsigned long)baud, resp.cls, resp.id, resp.length, resp.validChecksum ? "ok" : "INVALIDO"
+                );
+#endif
+
+            if(gotFrame && resp.validChecksum)
             {
                 clearRx(gpsSerial);
                 return baud;
