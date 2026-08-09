@@ -16,5 +16,15 @@
   "frameworks": "arduino",
   "platforms": "espressif32",
   "headers": "ApplyGpsConfig.h",
-  "examples": "examples/*/platformio.ini"
+  "examples": "examples/*/platformio.ini",
+  "export": {
+    "include": [
+      "src",
+      "examples",
+      "library.json",
+      "library.properties",
+      "README.md",
+      "LICENSE"
+    ]
+  }
 }

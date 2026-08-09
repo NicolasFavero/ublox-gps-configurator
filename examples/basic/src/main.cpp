@@ -1,5 +1,5 @@
 /*=========================================================
- Exemplo de uso da lib apply-config.
+ Exemplo de uso da lib ApplyGpsConfig.
 
  Substitua gpsSettings.h (nesta mesma pasta) pelo arquivo de verdade que o botão
  "Exportar para C++" da interface web gerou pro SEU módulo -- o
@@ -10,13 +10,9 @@
 #include "ApplyGpsConfig.h"
 #include "gpsSettings.h" // usa "Command"/"COMMAND_COUNT" declarados acima
 
-// Ajuste pinos e baudrate inicial pro seu projeto. O baudrate aqui
-// precisa ser o que o GPS JÁ está falando quando o ESP32 liga -- se
-// você não sabe qual é, veja o Diagnóstico na interface web (mostra
-// o baud detectado).
+// Ajuste os pinos pro seu projeto.
 constexpr int GPS_RX = 43;
 constexpr int GPS_TX = 13;
-constexpr uint32_t GPS_INITIAL_BAUD = 9600;
 
 HardwareSerial gpsSerial(1);
 
@@ -25,12 +21,26 @@ void setup()
     Serial.begin(115200);
     delay(300);
 
-    gpsSerial.begin(GPS_INITIAL_BAUD, SERIAL_8N1, GPS_RX, GPS_TX);
+    // O baud passado aqui so fixa pinos/modo da UART -- detectGpsBaud()
+    // troca pro baud de verdade em seguida, testando candidatos (o GPS
+    // pode chegar ao boot em baudrates diferentes dependendo do que
+    // ficou salvo na NVRAM/BBR de uma configuracao anterior, em vez do
+    // baud de fabrica).
+    gpsSerial.begin(9600, SERIAL_8N1, GPS_RX, GPS_TX);
     delay(200);
 
-    size_t ok = applyGpsConfig(gpsSerial, Commands, COMMAND_COUNT, GPS_INITIAL_BAUD);
+    // Monta a tabela de candidatos (9600, 115200, resto por
+    // popularidade, + o baud-alvo de gpsSettings.h caso seja
+    // customizado) e descobre em qual o GPS esta respondendo agora.
+    uint32_t candidates[DEFAULT_BAUD_CANDIDATE_COUNT + 1];
+    size_t n = buildBaudCandidates(Commands, COMMAND_COUNT, candidates, sizeof(candidates) / sizeof(candidates[0]));
 
-    Serial.printf("GPS: %u/%u comandos confirmados\n", (unsigned)ok, (unsigned)COMMAND_COUNT);
+    uint32_t baud = detectGpsBaud(gpsSerial, candidates, n);
+    if(baud == 0) baud = 9600; // nenhum candidato respondeu -- tenta assim mesmo, no baud de fabrica
+
+    size_t ok = applyGpsConfig(gpsSerial, Commands, COMMAND_COUNT, baud);
+
+    Serial.printf("GPS: %u/%u comandos confirmados (detectado em %lu)\n", (unsigned)ok, (unsigned)COMMAND_COUNT, (unsigned long)baud);
 
     if(ok < COMMAND_COUNT)
         Serial.println("Atencao: nem todo comando teve ACK -- confira fiacao/baudrate inicial.");
