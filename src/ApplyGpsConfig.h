@@ -8,23 +8,26 @@
 //
 // Uso tipico, no setup() do seu firmware:
 //
+//   HardwareSerial gpsSerial(1);
 //   gpsSerial.begin(9600, SERIAL_8N1, GPS_RX, GPS_TX); // baud aqui so fixa os pinos
 //
-//   uint32_t candidates[DEFAULT_BAUD_CANDIDATE_COUNT + 1];
-//   size_t n = buildBaudCandidates(Commands, COMMAND_COUNT, candidates, sizeof(candidates)/sizeof(candidates[0]));
+//   ApplyGpsConfig gps(gpsSerial);
+//   GpsConfigResult result = gps.apply(Commands, COMMAND_COUNT);
 //
-//   uint32_t baud = detectGpsBaud(gpsSerial, candidates, n);
-//   if(baud == 0) baud = 9600; // nao respondeu em nenhum candidato -- tenta assim mesmo, no baud de fabrica
+//   if(!result.ok)
+//       Serial.println("nem todo comando teve ACK -- confira fiacao/baudrate");
 //
-//   size_t ok = applyGpsConfig(gpsSerial, Commands, COMMAND_COUNT, baud);
-//   Serial.printf("GPS: %u/%u comandos confirmados\n", ok, COMMAND_COUNT);
+//   Serial.println(result.configJson);
 //
-//   char json[320];
-//   if(readGpsConfigJson(gpsSerial, json, sizeof(json)))
-//       Serial.println(json);
+// A classe NUNCA cria ou possui a HardwareSerial -- so guarda a
+// referencia que voce passa no construtor. Isso deixa a MESMA
+// instancia livre pra ser reusada por qualquer outro codigo seu (outro
+// parser de GPS, por exemplo) logo depois, sem precisar de uma segunda
+// UART. Se precisar reabrir a porta do zero antes desse outro
+// consumidor usar, chame gps.release() (== gpsSerial.end()).
 //
-// (Commands[]/COMMAND_COUNT vem do arquivo que voce colou, gerado
-// pela interface web -- ver examples/basic/src/gpsSettings.h)
+// (Commands[]/COMMAND_COUNT vem do arquivo que voce colou, gerado pela
+// interface web -- ver examples/basic/src/gpsSettings.h)
 
 // Struct que o arquivo exportado pela interface web espera encontrar
 // ja declarada -- ele so USA esse tipo, nao declara. Por isso este
@@ -41,95 +44,54 @@ struct Command
     uint32_t newBaud;           // novo baud, valido so quando isBaudrateChange==true
 };
 
-// Tabela de baudrates candidatos pra deteccao, do mais provavel pro
-// menos provavel: 9600 (baud de fabrica de praticamente todo modulo
-// u-blox) e 115200 (baud mais comum de reconfiguracao, ex.: o proprio
-// exemplo em gpsSettings.h) primeiro, resto em ordem decrescente de
-// frequencia observada em campo.
-inline constexpr uint32_t DEFAULT_BAUD_CANDIDATES[] = {9600, 115200, 38400, 57600, 4800, 19200, 230400};
-inline constexpr size_t DEFAULT_BAUD_CANDIDATE_COUNT = sizeof(DEFAULT_BAUD_CANDIDATES) / sizeof(DEFAULT_BAUD_CANDIDATES[0]);
+// Resultado de ApplyGpsConfig::apply() -- o "funcionou ou nao" ja vem
+// resolvido aqui dentro (result.ok), sem voce precisar comparar
+// confirmedCount/totalCount na mao.
+struct GpsConfigResult
+{
+    bool     ok;              // true so se TODOS os comandos foram confirmados por ACK
+    uint32_t detectedBaud;    // baud em que o GPS respondeu ANTES de aplicar 'commands' (0 = nenhum candidato respondeu)
+    uint32_t finalBaud;       // baud em que 'gpsSerial' fica aberta ao FINAL -- pode ser diferente de detectedBaud se
+                               // algum comando trocou o baudrate. Esse e' o valor que qualquer outro consumidor da
+                               // mesma UART (outra lib de GPS, por exemplo) deve usar -- gpsSerial ja fica pronta
+                               // nesse baud, entao normalmente basta reusar o MESMO objeto, sem novo begin() nenhum.
+    size_t   confirmedCount;  // quantos comandos tiveram ACK
+    size_t   totalCount;      // total de comandos em 'commands'
+    char     configJson[320]; // leitura de volta da config (readBack) -- string vazia ('\0') se pulou essa etapa ou nada respondeu
+};
 
-// Monta em 'outCandidates' a tabela DEFAULT_BAUD_CANDIDATES com o
-// baud-alvo de 'commands' (o 'newBaud' do comando com
-// isBaudrateChange==true, se houver) inserido logo apos os 2
-// primeiros -- garante que uma config customizada (baud fora da
-// tabela padrao) tambem seja testada na deteccao, sem duplicar caso
-// ja esteja na tabela. 'outCapacity' deve ser pelo menos
-// DEFAULT_BAUD_CANDIDATE_COUNT + 1.
-//
-// Retorna quantas entradas foram escritas em 'outCandidates'.
-size_t buildBaudCandidates(
-    const Command* commands,
-    size_t count,
-    uint32_t* outCandidates,
-    size_t outCapacity
-);
+class ApplyGpsConfig
+{
+public:
+    // 'gpsSerial' precisa ja estar aberta (gpsSerial.begin() chamado
+    // antes, com qualquer baud -- serve so pra fixar pinos/modo da
+    // UART; apply() descobre o baud de verdade sozinho, testando
+    // candidatos). A classe so guarda essa referencia: nunca chama
+    // begin()/end() por conta propria, exceto se voce chamar
+    // release() explicitamente.
+    explicit ApplyGpsConfig(HardwareSerial& gpsSerial);
 
-// Descobre em qual baudrate o GPS esta respondendo agora, testando
-// cada valor de 'candidates' nessa ordem. Resolve o problema de nao
-// saber se o receptor esta no baud de fabrica ou ja ficou com um
-// baud customizado salvo (NVRAM/BBR) de uma configuracao anterior --
-// sem isso, comandos mandados no baud errado sao simplesmente
-// ignorados pelo GPS.
-//
-// 'gpsSerial' precisa ja estar aberta (gpsSerial.begin() chamado
-// antes, com qualquer baud inicial -- serve so pra fixar pinos/modo
-// da UART); cada tentativa troca o baud via updateBaudRate().
-//
-// Em cada baud testado: manda a sentenca PUBX,41 (mesmo mecanismo
-// oficial u-blox usado em tools/usb-bridge pra "resgatar" uma porta
-// que ficou presa em NMEA-only e por isso ignoraria qualquer comando
-// UBX binario) e faz poll de CFG-PRT; considera o baud valido se
-// qualquer pacote UBX com checksum ok voltar.
-//
-// Retorna o baud detectado (a porta ja fica configurada nele) ou 0
-// se nenhum candidato respondeu (nesse caso a porta fica no ultimo
-// baud testado).
-uint32_t detectGpsBaud(
-    HardwareSerial& gpsSerial,
-    const uint32_t* candidates,
-    size_t candidateCount
-);
+    // Fluxo completo: descobre em qual baudrate o GPS esta respondendo
+    // agora (resolve o caso do receptor ja estar num baud customizado
+    // salvo na NVRAM/BBR de uma configuracao anterior, em vez do baud
+    // de fabrica -- sem isso, comandos mandados no baud errado sao
+    // simplesmente ignorados pelo GPS), aplica cada comando de
+    // 'commands' na ordem em que aparecem (confirmando por ACK) e, se
+    // 'readBack' (default true), pergunta pro GPS a config final pra
+    // preencher result.configJson.
+    //
+    // Se compilado com -D GPS_INIT_DEBUG, imprime cada etapa no
+    // Serial (baud detectado, comando a comando, resultado da leitura
+    // de volta) -- por padrao roda em silencio.
+    GpsConfigResult apply(const Command* commands, size_t count, bool readBack = true);
 
-// Envia cada comando de 'commands' pro GPS, na ordem em que aparecem,
-// e confirma por ACK (exceto o de troca de baudrate, que e
-// fire-and-forget -- ver comentario no .cpp). Se algum comando trocar
-// o baudrate, a propria 'gpsSerial' e reconfigurada pro baud novo
-// automaticamente antes de continuar com os proximos.
-//
-// 'initialBaud' e o baud em que 'gpsSerial' ja esta aberta ANTES de
-// chamar isso (o que voce passou pro gpsSerial.begin() logo acima).
-// Serve so pra dosar o espacamento entre comandos: em baud baixo
-// (ex: 9600) o receptor tem bem menos margem pra processar um pacote
-// antes do proximo chegar -- mandar tudo em sequencia rapida demais
-// pode fazer pacotes se perderem no meio do caminho. Em 115200+ isso
-// nao faz diferenca nenhuma (a folga fica em 0).
-//
-// Retorna quantos dos 'count' comandos tiveram ACK confirmado
-// (o de baudrate conta como confirmado se o pacote foi enviado, ja
-// que nao da pra ler ACK dele de forma confiavel -- ver .cpp).
-size_t applyGpsConfig(
-    HardwareSerial& gpsSerial,
-    const Command* commands,
-    size_t count,
-    uint32_t initialBaud
-);
+    // Libera a UART (gpsSerial.end()) -- use se outro codigo seu for
+    // reabrir do zero a mesma porta depois de aplicar a config aqui.
+    // Nao e obrigatorio: se voce so vai continuar lendo do MESMO
+    // objeto gpsSerial (ex: um parser NMEA/UBX no loop()), pode pular
+    // -- a porta ja fica pronta pra uso, no baud aplicado.
+    void release();
 
-// Pergunta pro GPS a configuracao atual de cada campo relevante
-// (mesmas consultas que a interface web usa: CFG-PRT, CFG-RATE,
-// CFG-NAV5, CFG-GNSS) e monta um JSON compacto com o resultado, em
-// 'outBuffer' (sempre termina em '\0', nunca escreve alem de
-// outBufferSize bytes). Campo que nao respondeu vira 'null' no JSON,
-// em vez de a funcao falhar inteira.
-//
-// So le e monta a string -- NAO imprime nada. Quem chama decide pra
-// onde mandar esse JSON (Serial, log, telemetria por LoRa/WiFi...).
-// outBuffer de 320 bytes cobre o formato atual com folga.
-//
-// Retorna o tamanho do JSON escrito (sem contar o '\0'), ou 0 se
-// outBuffer for invalido.
-size_t readGpsConfigJson(
-    HardwareSerial& gpsSerial,
-    char* outBuffer,
-    size_t outBufferSize
-);
+private:
+    HardwareSerial& _serial;
+};

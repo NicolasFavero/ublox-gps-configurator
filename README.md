@@ -110,25 +110,35 @@ HardwareSerial gpsSerial(1);
 void setup() {
     Serial.begin(115200);
 
-    // O baud aqui so fixa pinos/modo da UART -- detectGpsBaud() troca pro
+    // O baud aqui so fixa pinos/modo da UART -- ApplyGpsConfig troca pro
     // baud de verdade em seguida, testando candidatos (o GPS pode chegar ao
     // boot em baudrates diferentes dependendo do que ficou salvo na
     // NVRAM/BBR de uma configuracao anterior).
     gpsSerial.begin(9600, SERIAL_8N1, GPS_RX, GPS_TX);
 
-    uint32_t candidates[DEFAULT_BAUD_CANDIDATE_COUNT + 1];
-    size_t n = buildBaudCandidates(Commands, COMMAND_COUNT, candidates, sizeof(candidates) / sizeof(candidates[0]));
+    // A classe so guarda a referencia de 'gpsSerial' -- nunca cria/possui
+    // a UART sozinha. apply() detecta o baud, manda os comandos (confirma
+    // por ACK) e le a config de volta; o "funcionou ou nao" ja vem
+    // resolvido em result.ok.
+    ApplyGpsConfig gps(gpsSerial);
+    GpsConfigResult result = gps.apply(Commands, COMMAND_COUNT);
 
-    uint32_t baud = detectGpsBaud(gpsSerial, candidates, n);
-    if (baud == 0) baud = 9600; // nenhum candidato respondeu -- tenta assim mesmo, no baud de fabrica
+    Serial.printf("GPS: %u/%u comandos confirmados (final em %lu)\n",
+        (unsigned)result.confirmedCount, (unsigned)result.totalCount, (unsigned long)result.finalBaud);
 
-    size_t ok = applyGpsConfig(gpsSerial, Commands, COMMAND_COUNT, baud);
-    Serial.printf("GPS: %u/%u comandos confirmados (detectado em %lu)\n", ok, COMMAND_COUNT, (unsigned long)baud);
+    if (!result.ok)
+        Serial.println("Atencao: nem todo comando teve ACK -- confira fiacao/baudrate inicial.");
 
-    // A partir daqui o GPS ja esta operando com a configuracao aplicada.
-    char json[320];
-    if (readGpsConfigJson(gpsSerial, json, sizeof(json)))
-        Serial.println(json); // imprimir fica por sua conta, a lib so monta a string
+    Serial.println(result.configJson); // imprimir fica por sua conta, a lib so monta a string
+
+    // A partir daqui 'gpsSerial' ja esta aberta em result.finalBaud, com a
+    // config aplicada. Se voce tiver outra lib de GPS (parser NMEA/UBX no
+    // loop(), por exemplo), reuse esse MESMO objeto 'gpsSerial' nela --
+    // sem criar uma segunda HardwareSerial pra mesma UART. Se essa outra
+    // lib insistir em fazer o proprio begin(), use result.finalBaud (pode
+    // ser diferente do baud detectado no inicio, se algum comando trocou o
+    // baudrate). Se, em vez disso, for reabrir a porta do zero, chame
+    // gps.release() antes.
 }
 
 void loop() {
@@ -162,11 +172,17 @@ build_flags =
 - **Compatibilidade:** `gpsSerial.updateBaudRate()` é nativo do core ESP32
   no ecossistema Arduino. Em outra arquitetura, ajuste o `.cpp` pra usar
   `end()`/`begin()`.
-- **Baudrate baixo:** `applyGpsConfig()` recebe o baudrate atual e usa isso
-  pra dosar um espaçamento extra entre comandos — em 9600 baud o receptor
-  tem bem menos margem pra processar um pacote antes do próximo chegar do
-  que em 115200+, então mandar tudo em sequência rápida demais pode perder
-  pacote no meio do caminho. Em 57600+ esse espaçamento fica em 0.
+- **Baudrate baixo:** `apply()` usa o baudrate atual pra dosar um
+  espaçamento extra entre comandos — em 9600 baud o receptor tem bem menos
+  margem pra processar um pacote antes do próximo chegar do que em
+  115200+, então mandar tudo em sequência rápida demais pode perder pacote
+  no meio do caminho. Em 57600+ esse espaçamento fica em 0.
+- **Uma UART, vários consumidores:** a classe só guarda a referência de
+  `gpsSerial` que você passa no construtor — nunca cria ou possui a UART.
+  Se seu firmware já tem outra lib de GPS (parser NMEA/UBX no `loop()`,
+  por exemplo), reuse o mesmo objeto `gpsSerial` nela em vez de criar uma
+  segunda `HardwareSerial` pra mesma porta física. Chame `gps.release()`
+  só se outro código for reabrir a porta do zero.
 
 ## Screenshots
 

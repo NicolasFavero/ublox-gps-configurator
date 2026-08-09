@@ -20,8 +20,8 @@ void setup()
 {
     Serial.begin(115200);
     delay(300);
-    unsigned long time = micros();
-    // O baud passado aqui so fixa pinos/modo da UART -- detectGpsBaud()
+
+    // O baud passado aqui so fixa pinos/modo da UART -- ApplyGpsConfig
     // troca pro baud de verdade em seguida, testando candidatos (o GPS
     // pode chegar ao boot em baudrates diferentes dependendo do que
     // ficou salvo na NVRAM/BBR de uma configuracao anterior, em vez do
@@ -29,37 +29,36 @@ void setup()
     gpsSerial.begin(9600, SERIAL_8N1, GPS_RX, GPS_TX);
     delay(10);
 
-    // Monta a tabela de candidatos (9600, 115200, resto por
-    // popularidade, + o baud-alvo de gpsSettings.h caso seja
-    // customizado) e descobre em qual o GPS esta respondendo agora.
-    uint32_t candidates[DEFAULT_BAUD_CANDIDATE_COUNT + 1];
-    size_t n = buildBaudCandidates(Commands, COMMAND_COUNT, candidates, sizeof(candidates) / sizeof(candidates[0]));
+    // ApplyGpsConfig so guarda a referencia de 'gpsSerial' -- nunca
+    // cria/possui a UART sozinha. Se o resto do seu firmware tiver
+    // outra lib de GPS (parser NMEA/UBX no loop(), por exemplo), reuse
+    // esse MESMO objeto 'gpsSerial' nela depois -- sem UART duplicada.
+    ApplyGpsConfig gps(gpsSerial);
+    GpsConfigResult result = gps.apply(Commands, COMMAND_COUNT);
 
-    uint32_t baud = detectGpsBaud(gpsSerial, candidates, n);
-    if(baud == 0) baud = 9600; // nenhum candidato respondeu -- tenta assim mesmo, no baud de fabrica
+    Serial.printf("GPS: %u/%u comandos confirmados (detectado em %lu, final em %lu)\n",
+        (unsigned)result.confirmedCount, (unsigned)result.totalCount,
+        (unsigned long)result.detectedBaud, (unsigned long)result.finalBaud);
 
-    size_t ok = applyGpsConfig(gpsSerial, Commands, COMMAND_COUNT, baud);
-
-    Serial.printf("GPS: %u/%u comandos confirmados (detectado em %lu)\n", (unsigned)ok, (unsigned)COMMAND_COUNT, (unsigned long)baud);
-
-    if(ok < COMMAND_COUNT)
+    if(!result.ok)
         Serial.println("Atencao: nem todo comando teve ACK -- confira fiacao/baudrate inicial.");
 
-    // Depois de aplicar, pergunta pro GPS como cada campo ficou de
-    // verdade (nao assume que aplicar == confirmado -- le de volta).
-    char json[320];
-    size_t len = readGpsConfigJson(gpsSerial, json, sizeof(json));
+    Serial.print("GPS config: ");
+    Serial.println(result.configJson[0] != '\0' ? result.configJson : "(nao foi possivel ler de volta)");
 
-    if(len > 0)
-    {
-        Serial.print("GPS config: ");
-        Serial.println(json);
-    }
-    else
-    {
-        Serial.println("Nao foi possivel ler a configuracao de volta do GPS.");
-    }
-    Serial.printf("Tempo de execução: %f ms\n", (micros() - time)/1E3);
+    // A partir daqui 'gpsSerial' ja esta aberta em result.finalBaud --
+    // se voce tiver outra lib de GPS (parser NMEA/UBX, por exemplo),
+    // passe esse MESMO objeto 'gpsSerial' pra ela (por referencia ou
+    // ponteiro, o que a lib pedir) em vez de criar uma segunda
+    // HardwareSerial pra mesma UART. Se essa outra lib insistir em
+    // fazer o proprio begin(), use result.finalBaud nele -- e' o baud
+    // de verdade, pode ser diferente do que foi detectado no inicio se
+    // algum comando trocou o baudrate (como troca no gpsSettings.h de
+    // exemplo).
+    //
+    // Se, em vez disso, outro codigo for reabrir esta UART do zero,
+    // libere primeiro:
+    // gps.release();
 }
 
 void loop()
