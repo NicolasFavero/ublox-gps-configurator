@@ -21,10 +21,19 @@ namespace
         ckB = (uint8_t)(ckB + ckA);
     }
 
-    bool readByte(HardwareSerial& s, uint8_t& b, uint32_t timeoutMs)
+    // Le um byte respeitando um DEADLINE ABSOLUTO (valor de millis() alvo),
+    // nao um timeout relativo contado de novo a cada chamada. Isso importa
+    // porque readUbxResponse() abaixo faz VARIAS leituras em sequencia pra
+    // montar um frame -- se cada uma resetasse o proprio timeout, um fluxo
+    // continuo de bytes (ex.: NMEA sendo despejado sem parar -- nenhum
+    // byte de texto NMEA e' 0xB5, que fica fora da faixa ASCII imprimivel)
+    // faria CADA leitura individual suceder rapido (sempre chega algum
+    // byte antes do prazo por-byte estourar), entao a busca pelo sync
+    // 0xB5 0x62 nunca teria limite de tempo TOTAL -- travava pra sempre,
+    // visto de verdade em hardware real.
+    bool readByteUntil(HardwareSerial& s, uint8_t& b, uint32_t deadlineMs)
     {
-        uint32_t start = millis();
-        while(millis() - start < timeoutMs)
+        while((int32_t)(deadlineMs - millis()) > 0)
         {
             if(s.available())
             {
@@ -35,32 +44,34 @@ namespace
         return false;
     }
 
-    // Le um pacote UBX inteiro (frame B5 62 ... checksum) da porta,
-    // com timeout total 'timeoutMs' contado por byte (igual ao resto
-    // do ecossistema -- ver UBX.cpp na pasta do bridge).
+    // Le um pacote UBX inteiro (frame B5 62 ... checksum) da porta, com
+    // 'timeoutMs' de prazo TOTAL pra operacao inteira (sync + header +
+    // payload + checksum) -- nao por byte (ver readByteUntil() acima).
     bool readUbxResponse(HardwareSerial& s, UbxResponse& resp, uint32_t timeoutMs)
     {
         resp.received = false;
         resp.validChecksum = false;
 
+        uint32_t deadline = millis() + timeoutMs;
+
         uint8_t b;
         while(true)
         {
-            if(!readByte(s, b, timeoutMs)) return false;
+            if(!readByteUntil(s, b, deadline)) return false;
             if(b != 0xB5) continue;
 
-            if(!readByte(s, b, timeoutMs)) return false;
+            if(!readByteUntil(s, b, deadline)) return false;
             if(b != 0x62) continue;
 
             break;
         }
 
-        readByte(s, resp.cls, timeoutMs);
-        readByte(s, resp.id, timeoutMs);
+        readByteUntil(s, resp.cls, deadline);
+        readByteUntil(s, resp.id, deadline);
 
         uint8_t l1 = 0, l2 = 0;
-        readByte(s, l1, timeoutMs);
-        readByte(s, l2, timeoutMs);
+        readByteUntil(s, l1, deadline);
+        readByteUntil(s, l2, deadline);
         resp.length = (uint16_t)(l1 | (l2 << 8));
 
         if(resp.length > sizeof(resp.payload))
@@ -68,13 +79,13 @@ namespace
 
         for(uint16_t i = 0; i < resp.length; i++)
         {
-            if(!readByte(s, resp.payload[i], timeoutMs))
+            if(!readByteUntil(s, resp.payload[i], deadline))
                 return false;
         }
 
         uint8_t ckA = 0, ckB = 0;
-        if(!readByte(s, ckA, timeoutMs)) return false;
-        if(!readByte(s, ckB, timeoutMs)) return false;
+        if(!readByteUntil(s, ckA, deadline)) return false;
+        if(!readByteUntil(s, ckB, deadline)) return false;
 
         uint8_t calcA = 0, calcB = 0;
         checksumStep(resp.cls, calcA, calcB);
