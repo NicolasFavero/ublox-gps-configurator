@@ -158,6 +158,117 @@ namespace
     const uint8_t POLL_CFG_RATE[] = {0xB5,0x62,0x06,0x08,0x00,0x00,0x0E,0x30};
     const uint8_t POLL_CFG_NAV5[] = {0xB5,0x62,0x06,0x24,0x00,0x00,0x2A,0x84};
     const uint8_t POLL_CFG_GNSS[] = {0xB5,0x62,0x06,0x3E,0x00,0x00,0x44,0xD2};
+
+    void clearRx(HardwareSerial& s)
+    {
+        while(s.available()) s.read();
+    }
+
+    // Sentenca PUBX,CONFIG -- reabilita UBX (bit1) como protocolo de
+    // entrada/saida na porta 1 (UART), mantendo NMEA (bit0) tambem
+    // ativo. E' o mecanismo OFICIAL da u-blox pra "resgatar" uma
+    // porta que ficou presa em NMEA-only e por isso ignora qualquer
+    // comando UBX binario -- mesma logica usada em tools/usb-bridge
+    // (UbxBridge.cpp). Baud aqui e' so o valor reportado no campo,
+    // nao muda o baud atual da porta.
+    void sendUbxUnlock(HardwareSerial& s, uint32_t baud)
+    {
+        char msg[48];
+        int n = snprintf(msg, sizeof(msg), "PUBX,41,1,0007,0007,%lu,0", (unsigned long)baud);
+
+        uint8_t cs = 0;
+        for(int i = 0; i < n; i++)
+            cs ^= (uint8_t)msg[i];
+
+        s.printf("$%s*%02X\r\n", msg, cs);
+        s.flush();
+    }
+}
+
+size_t buildBaudCandidates(
+    const Command* commands,
+    size_t count,
+    uint32_t* outCandidates,
+    size_t outCapacity)
+{
+    if(outCandidates == nullptr || outCapacity == 0)
+        return 0;
+
+    uint32_t targetBaud = 0;
+    for(size_t i = 0; i < count; i++)
+    {
+        if(commands[i].isBaudrateChange)
+        {
+            targetBaud = commands[i].newBaud;
+            break;
+        }
+    }
+
+    // So insere fora de ordem se o baud-alvo for customizado (nao
+    // esta na tabela padrao) -- se ja for 9600/115200/etc, ele testa
+    // na posicao natural dele, sem duplicar.
+    bool targetInDefaults = false;
+    for(size_t i = 0; targetBaud != 0 && i < DEFAULT_BAUD_CANDIDATE_COUNT; i++)
+    {
+        if(DEFAULT_BAUD_CANDIDATES[i] == targetBaud)
+        {
+            targetInDefaults = true;
+            break;
+        }
+    }
+
+    bool needInsert = (targetBaud != 0) && !targetInDefaults;
+
+    size_t n = 0;
+    for(size_t i = 0; i < DEFAULT_BAUD_CANDIDATE_COUNT && n < outCapacity; i++)
+    {
+        // Insere o baud-alvo customizado logo apos os 2 primeiros
+        // (9600, 115200) da tabela padrao -- prioridade alta sem
+        // desrespeitar "9600 e 115200 primeiro".
+        if(needInsert && i == 2)
+        {
+            outCandidates[n++] = targetBaud;
+            needInsert = false;
+        }
+
+        if(n < outCapacity)
+            outCandidates[n++] = DEFAULT_BAUD_CANDIDATES[i];
+    }
+
+    if(needInsert && n < outCapacity)
+        outCandidates[n++] = targetBaud;
+
+    return n;
+}
+
+uint32_t detectGpsBaud(
+    HardwareSerial& gpsSerial,
+    const uint32_t* candidates,
+    size_t candidateCount)
+{
+    for(size_t i = 0; i < candidateCount; i++)
+    {
+        uint32_t baud = candidates[i];
+
+        gpsSerial.updateBaudRate(baud);
+        delay(30); // tempo da UART aplicar o baud novo antes de mandar/ler algo
+        clearRx(gpsSerial);
+
+        sendUbxUnlock(gpsSerial, baud);
+        delay(50); // tempo do modulo aplicar a mascara de protocolo antes do poll
+        clearRx(gpsSerial);
+
+        sendPacket(gpsSerial, POLL_CFG_PRT, sizeof(POLL_CFG_PRT));
+
+        UbxResponse resp;
+        if(readUbxResponse(gpsSerial, resp, 500) && resp.validChecksum)
+        {
+            clearRx(gpsSerial);
+            return baud;
+        }
+    }
+
+    return 0;
 }
 
 size_t applyGpsConfig(

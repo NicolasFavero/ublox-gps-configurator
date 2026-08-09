@@ -7,6 +7,12 @@ Sem instalar nada, sem gravar firmware nenhum: é um único arquivo HTML.
 > **Note:** The interface is currently available only in Brazilian Portuguese (pt-BR).
 > Google Chrome and Microsoft Edge can automatically translate the page if needed.
 
+> **[`index.html`](./index.html) é o ponto de partida obrigatório deste repositório.**
+> É nele que você diagnostica o GPS e gera o bloco de configuração — a lib
+> `ApplyGpsConfig` (raiz deste repo) só serve pra *aplicar*, em runtime, o que
+> o `index.html` exportou. Sem passar por ele primeiro, não existe
+> `gpsSettings.h` pra lib consumir.
+
 ## O que faz
 
 - Detecta o módulo conectado (geração, firmware, protocolo) automaticamente.
@@ -74,9 +80,93 @@ módulo volta pro padrão de fábrica. Reenviar o bloco exportado no `setup()`
 do seu firmware, todo boot, garante que a configuração certa é forçada de
 novo mesmo nesse cenário, sem precisar religar o GPS num computador.
 
-A pasta [`tools/apply-config/`](./tools/apply-config/) traz uma lib standalone
-pronta pra isso: aplica o bloco exportado no `setup()` do seu firmware (com
-confirmação por ACK) e lê de volta a configuração atual do GPS em JSON.
+Cole o bloco exportado em `gpsSettings.h` no seu projeto e use a lib
+`ApplyGpsConfig` (abaixo) pra aplicá-lo.
+
+## Usando como biblioteca PlatformIO
+
+Este repositório É a lib `ApplyGpsConfig` — standalone, sem depender de mais
+nada do resto do repositório nem do seu projeto. `library.json` está na raiz,
+então qualquer projeto PlatformIO pode puxá-la direto do GitHub:
+
+```ini
+; platformio.ini do SEU projeto
+lib_deps =
+    https://github.com/SEU_USUARIO/ublox-gps-configurator.git
+```
+
+Uso típico, no `setup()` do seu firmware:
+
+```cpp
+#include <Arduino.h>
+#include "ApplyGpsConfig.h"
+#include "gpsSettings.h"   // o arquivo que você exportou do index.html
+
+constexpr int GPS_RX = 43;
+constexpr int GPS_TX = 13;
+
+HardwareSerial gpsSerial(1);
+
+void setup() {
+    Serial.begin(115200);
+
+    // O baud aqui so fixa pinos/modo da UART -- detectGpsBaud() troca pro
+    // baud de verdade em seguida, testando candidatos (o GPS pode chegar ao
+    // boot em baudrates diferentes dependendo do que ficou salvo na
+    // NVRAM/BBR de uma configuracao anterior).
+    gpsSerial.begin(9600, SERIAL_8N1, GPS_RX, GPS_TX);
+
+    uint32_t candidates[DEFAULT_BAUD_CANDIDATE_COUNT + 1];
+    size_t n = buildBaudCandidates(Commands, COMMAND_COUNT, candidates, sizeof(candidates) / sizeof(candidates[0]));
+
+    uint32_t baud = detectGpsBaud(gpsSerial, candidates, n);
+    if (baud == 0) baud = 9600; // nenhum candidato respondeu -- tenta assim mesmo, no baud de fabrica
+
+    size_t ok = applyGpsConfig(gpsSerial, Commands, COMMAND_COUNT, baud);
+    Serial.printf("GPS: %u/%u comandos confirmados (detectado em %lu)\n", ok, COMMAND_COUNT, (unsigned long)baud);
+
+    // A partir daqui o GPS ja esta operando com a configuracao aplicada.
+    char json[320];
+    if (readGpsConfigJson(gpsSerial, json, sizeof(json)))
+        Serial.println(json); // imprimir fica por sua conta, a lib so monta a string
+}
+
+void loop() {
+    // Seu codigo principal (ex: ler as sentencas NMEA/UBX do gpsSerial)
+}
+```
+
+Exemplo completo e comentado em [`examples/basic/`](./examples/basic/) —
+[`main.cpp`](./examples/basic/src/main.cpp) +
+[`gpsSettings.h`](./examples/basic/src/gpsSettings.h) (ilustrativo; troque
+pelo arquivo real exportado do seu módulo). Esse mesmo exemplo também serve
+pra testar a lib a partir deste repositório (`lib_deps = symlink://../..`
+no `platformio.ini` do exemplo).
+
+### Depuração (opcional)
+
+Por padrão a lib roda em silêncio. Se quiser acompanhar no monitor serial
+quais comandos estão sendo enviados a cada passo do boot, adicione ao
+`platformio.ini` do seu projeto:
+
+```ini
+build_flags =
+    -D GPS_INIT_DEBUG
+```
+
+### Pontos de atenção
+
+- **NVRAM/Bateria:** os GPS u-blox perdem a configuração se a bateria de
+  backup (BBR) descarregar. Aplicar esses comandos no `setup()` a cada boot
+  resolve isso definitivamente.
+- **Compatibilidade:** `gpsSerial.updateBaudRate()` é nativo do core ESP32
+  no ecossistema Arduino. Em outra arquitetura, ajuste o `.cpp` pra usar
+  `end()`/`begin()`.
+- **Baudrate baixo:** `applyGpsConfig()` recebe o baudrate atual e usa isso
+  pra dosar um espaçamento extra entre comandos — em 9600 baud o receptor
+  tem bem menos margem pra processar um pacote antes do próximo chegar do
+  que em 115200+, então mandar tudo em sequência rápida demais pode perder
+  pacote no meio do caminho. Em 57600+ esse espaçamento fica em 0.
 
 ## Screenshots
 
@@ -85,11 +175,16 @@ confirmação por ACK) e lê de volta a configuração atual do GPS em JSON.
 ## Estrutura do repositório
 
 ```
-index.html              -- a ferramenta em si (abra este arquivo)
+index.html              -- PRINCIPAL: a ferramenta de diagnostico/config (abra este arquivo primeiro)
+library.json             -- manifesto da lib ApplyGpsConfig (raiz = lib PlatformIO instalavel via git URL)
+src/
+  ApplyGpsConfig.h        -- lib standalone pra aplicar, em runtime, o bloco exportado do index.html
+  ApplyGpsConfig.cpp
+examples/
+  basic/                  -- projeto PlatformIO de exemplo (usa a lib via symlink local)
 tools/
-  usb-bridge/            -- firmware ESP32 pra alcançar um GPS sem USB própria
-  apply-config/          -- lib pra aplicar o código exportado num firmware real
-media/                   -- screenshots da interface
+  usb-bridge/              -- firmware ESP32 pra alcancar um GPS sem USB propria
+media/                     -- screenshots da interface
 ```
 
 ## Licença

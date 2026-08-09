@@ -8,9 +8,15 @@
 //
 // Uso tipico, no setup() do seu firmware:
 //
-//   gpsSerial.begin(9600, SERIAL_8N1, GPS_RX, GPS_TX);
+//   gpsSerial.begin(9600, SERIAL_8N1, GPS_RX, GPS_TX); // baud aqui so fixa os pinos
 //
-//   size_t ok = applyGpsConfig(gpsSerial, Commands, COMMAND_COUNT, 9600);
+//   uint32_t candidates[DEFAULT_BAUD_CANDIDATE_COUNT + 1];
+//   size_t n = buildBaudCandidates(Commands, COMMAND_COUNT, candidates, sizeof(candidates)/sizeof(candidates[0]));
+//
+//   uint32_t baud = detectGpsBaud(gpsSerial, candidates, n);
+//   if(baud == 0) baud = 9600; // nao respondeu em nenhum candidato -- tenta assim mesmo, no baud de fabrica
+//
+//   size_t ok = applyGpsConfig(gpsSerial, Commands, COMMAND_COUNT, baud);
 //   Serial.printf("GPS: %u/%u comandos confirmados\n", ok, COMMAND_COUNT);
 //
 //   char json[320];
@@ -34,6 +40,56 @@ struct Command
     bool isBaudrateChange;      // true so no comando que troca o baudrate
     uint32_t newBaud;           // novo baud, valido so quando isBaudrateChange==true
 };
+
+// Tabela de baudrates candidatos pra deteccao, do mais provavel pro
+// menos provavel: 9600 (baud de fabrica de praticamente todo modulo
+// u-blox) e 115200 (baud mais comum de reconfiguracao, ex.: o proprio
+// exemplo em gpsSettings.h) primeiro, resto em ordem decrescente de
+// frequencia observada em campo.
+inline constexpr uint32_t DEFAULT_BAUD_CANDIDATES[] = {9600, 115200, 38400, 57600, 4800, 19200, 230400};
+inline constexpr size_t DEFAULT_BAUD_CANDIDATE_COUNT = sizeof(DEFAULT_BAUD_CANDIDATES) / sizeof(DEFAULT_BAUD_CANDIDATES[0]);
+
+// Monta em 'outCandidates' a tabela DEFAULT_BAUD_CANDIDATES com o
+// baud-alvo de 'commands' (o 'newBaud' do comando com
+// isBaudrateChange==true, se houver) inserido logo apos os 2
+// primeiros -- garante que uma config customizada (baud fora da
+// tabela padrao) tambem seja testada na deteccao, sem duplicar caso
+// ja esteja na tabela. 'outCapacity' deve ser pelo menos
+// DEFAULT_BAUD_CANDIDATE_COUNT + 1.
+//
+// Retorna quantas entradas foram escritas em 'outCandidates'.
+size_t buildBaudCandidates(
+    const Command* commands,
+    size_t count,
+    uint32_t* outCandidates,
+    size_t outCapacity
+);
+
+// Descobre em qual baudrate o GPS esta respondendo agora, testando
+// cada valor de 'candidates' nessa ordem. Resolve o problema de nao
+// saber se o receptor esta no baud de fabrica ou ja ficou com um
+// baud customizado salvo (NVRAM/BBR) de uma configuracao anterior --
+// sem isso, comandos mandados no baud errado sao simplesmente
+// ignorados pelo GPS.
+//
+// 'gpsSerial' precisa ja estar aberta (gpsSerial.begin() chamado
+// antes, com qualquer baud inicial -- serve so pra fixar pinos/modo
+// da UART); cada tentativa troca o baud via updateBaudRate().
+//
+// Em cada baud testado: manda a sentenca PUBX,41 (mesmo mecanismo
+// oficial u-blox usado em tools/usb-bridge pra "resgatar" uma porta
+// que ficou presa em NMEA-only e por isso ignoraria qualquer comando
+// UBX binario) e faz poll de CFG-PRT; considera o baud valido se
+// qualquer pacote UBX com checksum ok voltar.
+//
+// Retorna o baud detectado (a porta ja fica configurada nele) ou 0
+// se nenhum candidato respondeu (nesse caso a porta fica no ultimo
+// baud testado).
+uint32_t detectGpsBaud(
+    HardwareSerial& gpsSerial,
+    const uint32_t* candidates,
+    size_t candidateCount
+);
 
 // Envia cada comando de 'commands' pro GPS, na ordem em que aparecem,
 // e confirma por ACK (exceto o de troca de baudrate, que e
