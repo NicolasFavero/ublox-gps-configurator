@@ -164,6 +164,41 @@ namespace
         while(s.available()) s.read();
     }
 
+    // Manda 'pollPacket' e le respostas ate achar uma com classe/id
+    // batendo com 'expectCls'/'expectId', ou estourar 'timeoutMs' no
+    // total. Necessario porque a porta pode continuar emitindo NMEA/UBX
+    // periodico (outProtoMask nao mexido pelos comandos aplicados) --
+    // sem esse filtro, readUbxResponse() sincroniza no primeiro frame
+    // 0xB5 0x62 que aparecer, seja ele a resposta certa ou nao (e um
+    // frame periodico cortado no meio pela leitura ainda derruba o
+    // checksum, fazendo o campo virar 'null' à toa).
+    bool pollUbxResponse(
+        HardwareSerial& s,
+        const uint8_t* pollPacket,
+        size_t pollLen,
+        uint8_t expectCls,
+        uint8_t expectId,
+        UbxResponse& out,
+        uint32_t timeoutMs)
+    {
+        sendPacket(s, pollPacket, pollLen);
+
+        uint32_t deadline = millis() + timeoutMs;
+        while(true)
+        {
+            uint32_t now = millis();
+            if((int32_t)(deadline - now) <= 0)
+                return false;
+
+            if(!readUbxResponse(s, out, deadline - now))
+                return false;
+
+            if(out.validChecksum && out.cls == expectCls && out.id == expectId)
+                return true;
+            // resposta inesperada (mensagem periodica intercalada) -- descarta e tenta de novo
+        }
+    }
+
     // Sentenca PUBX,CONFIG -- reabilita UBX (bit1) como protocolo de
     // entrada/saida na porta 1 (UART), mantendo NMEA (bit0) tambem
     // ativo. E' o mecanismo OFICIAL da u-blox pra "resgatar" uma
@@ -327,10 +362,8 @@ size_t readGpsConfigJson(
 
     // CFG-PRT -> baud
     {
-        sendPacket(gpsSerial, POLL_CFG_PRT, sizeof(POLL_CFG_PRT));
-
         UbxResponse r;
-        if(readUbxResponse(gpsSerial, r, 1000) && r.validChecksum && r.length >= 20)
+        if(pollUbxResponse(gpsSerial, POLL_CFG_PRT, sizeof(POLL_CFG_PRT), 0x06, 0x00, r, 1000) && r.length >= 20)
         {
             snprintf(tmp, sizeof(tmp), "\"baud\":%lu,", (unsigned long)u4(r.payload + 8));
             appendStr(outBuffer, outBufferSize, pos, tmp);
@@ -343,10 +376,8 @@ size_t readGpsConfigJson(
 
     // CFG-RATE -> rateMs
     {
-        sendPacket(gpsSerial, POLL_CFG_RATE, sizeof(POLL_CFG_RATE));
-
         UbxResponse r;
-        if(readUbxResponse(gpsSerial, r, 1000) && r.validChecksum && r.length >= 6)
+        if(pollUbxResponse(gpsSerial, POLL_CFG_RATE, sizeof(POLL_CFG_RATE), 0x06, 0x08, r, 1000) && r.length >= 6)
         {
             snprintf(tmp, sizeof(tmp), "\"rateMs\":%u,", u2(r.payload));
             appendStr(outBuffer, outBufferSize, pos, tmp);
@@ -360,10 +391,8 @@ size_t readGpsConfigJson(
     // CFG-NAV5 -> dynModel, fixMode (numeros crus -- mesmos codigos
     // documentados no README principal / index.html)
     {
-        sendPacket(gpsSerial, POLL_CFG_NAV5, sizeof(POLL_CFG_NAV5));
-
         UbxResponse r;
-        if(readUbxResponse(gpsSerial, r, 1000) && r.validChecksum && r.length >= 36)
+        if(pollUbxResponse(gpsSerial, POLL_CFG_NAV5, sizeof(POLL_CFG_NAV5), 0x06, 0x24, r, 1000) && r.length >= 36)
         {
             snprintf(tmp, sizeof(tmp), "\"dynModel\":%u,\"fixMode\":%u,", r.payload[2], r.payload[3]);
             appendStr(outBuffer, outBufferSize, pos, tmp);
@@ -376,12 +405,10 @@ size_t readGpsConfigJson(
 
     // CFG-GNSS -> gnss:{...}
     {
-        sendPacket(gpsSerial, POLL_CFG_GNSS, sizeof(POLL_CFG_GNSS));
-
         appendStr(outBuffer, outBufferSize, pos, "\"gnss\":{");
 
         UbxResponse r;
-        if(readUbxResponse(gpsSerial, r, 1000) && r.validChecksum && r.length >= 4)
+        if(pollUbxResponse(gpsSerial, POLL_CFG_GNSS, sizeof(POLL_CFG_GNSS), 0x06, 0x3E, r, 1000) && r.length >= 4)
         {
             uint8_t blocks = r.payload[3];
             bool first = true;

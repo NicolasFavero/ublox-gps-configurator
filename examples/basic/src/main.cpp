@@ -11,8 +11,8 @@
 #include "gpsSettings.h" // usa "Command"/"COMMAND_COUNT" declarados acima
 
 // Ajuste os pinos pro seu projeto.
-constexpr int GPS_RX = 43;
-constexpr int GPS_TX = 13;
+constexpr int GPS_RX = 13;
+constexpr int GPS_TX = 43;
 
 HardwareSerial gpsSerial(1);
 
@@ -20,14 +20,14 @@ void setup()
 {
     Serial.begin(115200);
     delay(300);
-
+    unsigned long time = micros();
     // O baud passado aqui so fixa pinos/modo da UART -- detectGpsBaud()
     // troca pro baud de verdade em seguida, testando candidatos (o GPS
     // pode chegar ao boot em baudrates diferentes dependendo do que
     // ficou salvo na NVRAM/BBR de uma configuracao anterior, em vez do
     // baud de fabrica).
     gpsSerial.begin(9600, SERIAL_8N1, GPS_RX, GPS_TX);
-    delay(200);
+    delay(10);
 
     // Monta a tabela de candidatos (9600, 115200, resto por
     // popularidade, + o baud-alvo de gpsSettings.h caso seja
@@ -59,6 +59,7 @@ void setup()
     {
         Serial.println("Nao foi possivel ler a configuracao de volta do GPS.");
     }
+    Serial.printf("Tempo de execução: %f ms\n", (micros() - time)/1E3);
 }
 
 void loop()
